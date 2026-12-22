@@ -2,6 +2,8 @@
 
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { formatApiError } from '@/shared/api/client';
+import { ConfirmModal } from '@/shared/ui/ConfirmModal';
+import { ToastBanner } from '@/shared/ui/ToastBanner';
 import { formatDateVn } from '@/shared/utils/format';
 import {
   archiveStudent,
@@ -44,6 +46,10 @@ export function StudentsPanel({ canManage }: StudentsPanelProps) {
 
   const [showForm, setShowForm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [archivingStudent, setArchivingStudent] = useState<StudentItem | null>(null);
+  const [archivingBusy, setArchivingBusy] = useState(false);
+  const [approvingStudent, setApprovingStudent] = useState<StudentItem | null>(null);
+  const [approvingBusy, setApprovingBusy] = useState(false);
   const [fullName, setFullName] = useState('');
   const [dateOfBirth, setDateOfBirth] = useState('');
   const [gender, setGender] = useState<Gender>('male');
@@ -138,11 +144,12 @@ export function StudentsPanel({ canManage }: StudentsPanelProps) {
         guardianConsentConfirmed: guardianConsent,
         status: initialStatus,
       });
-      setSuccess('Đã tạo hồ sơ võ sinh thành công.');
+      setSuccess('Đã tạo hồ sơ học viên thành công.');
       setFullName('');
       setDateOfBirth('');
       setPhone('');
       setHealthNote('');
+      setInitialStatus('active');
       setGuardianConsent(false);
       setShowForm(false);
       await loadStudents();
@@ -153,36 +160,60 @@ export function StudentsPanel({ canManage }: StudentsPanelProps) {
     }
   }
 
-  async function handleStatusChange(student: StudentItem, nextStatus: StudentStatus) {
+  async function handleStatusChange(
+    student: StudentItem,
+    nextStatus: StudentStatus,
+    guardianConsentConfirmed?: boolean,
+  ) {
     setError(null);
     setSuccess(null);
     try {
-      await updateStudent(student.id, { status: nextStatus });
+      await updateStudent(student.id, {
+        status: nextStatus,
+        ...(guardianConsentConfirmed ? { guardianConsentConfirmed: true } : {}),
+      });
       setSuccess(
-        `Đã chuyển trạng thái võ sinh "${student.fullName}" sang ${STATUS_LABELS[nextStatus]}.`,
+        `Đã chuyển trạng thái học viên "${student.fullName}" sang ${STATUS_LABELS[nextStatus]}.`,
       );
       await loadStudents();
     } catch (err) {
-      setError(formatApiError(err, 'Không thể cập nhật trạng thái võ sinh.'));
+      setError(formatApiError(err, 'Không thể cập nhật trạng thái học viên.'));
     }
   }
 
-  async function handleArchive(student: StudentItem) {
-    if (
-      !window.confirm(
-        `Lưu trữ hồ sơ võ sinh "${student.fullName}"? Hồ sơ vẫn được giữ lại trong lịch sử.`,
-      )
-    ) {
+  function handleApproveClick(student: StudentItem) {
+    if (student.age < minAge && !student.consentGuardianAt) {
+      setApprovingStudent(student);
       return;
     }
+    void handleStatusChange(student, 'active');
+  }
+
+  async function confirmApproveWithConsent() {
+    if (!approvingStudent) return;
+    setApprovingBusy(true);
+    try {
+      await handleStatusChange(approvingStudent, 'active', true);
+      setApprovingStudent(null);
+    } finally {
+      setApprovingBusy(false);
+    }
+  }
+
+  async function confirmArchiveStudent() {
+    if (!archivingStudent) return;
+    setArchivingBusy(true);
     setError(null);
     setSuccess(null);
     try {
-      const res = await archiveStudent(student.id);
+      const res = await archiveStudent(archivingStudent.id);
       setSuccess(res.message);
+      setArchivingStudent(null);
       await loadStudents();
     } catch (err) {
       setError(formatApiError(err, 'Không thể lưu trữ hồ sơ võ sinh.'));
+    } finally {
+      setArchivingBusy(false);
     }
   }
 
@@ -219,7 +250,7 @@ export function StudentsPanel({ canManage }: StudentsPanelProps) {
               setError(null);
               setShowForm((prev) => !prev);
             }}
-            className="min-h-[44px] rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800"
+            className="min-h-[40px] rounded-md bg-[#0F2942] px-4 py-2 text-sm font-medium text-white hover:bg-[#163A5C]"
           >
             {showForm ? 'Đóng biểu mẫu' : '+ Thêm võ sinh'}
           </button>
@@ -235,11 +266,11 @@ export function StudentsPanel({ canManage }: StudentsPanelProps) {
         </div>
       )}
 
-      {success && (
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-          {success}
-        </div>
-      )}
+      <ToastBanner
+        message={success}
+        type="success"
+        onDismiss={() => setSuccess(null)}
+      />
 
       {canManage && showForm && (
         <form
@@ -374,29 +405,49 @@ export function StudentsPanel({ canManage }: StudentsPanelProps) {
             />
           </div>
 
-          {needsConsent && (
-            <div className="sm:col-span-2 rounded-lg border border-amber-200 bg-amber-50 p-3">
-              <label className="flex items-start gap-2 text-sm text-amber-900">
-                <input
-                  type="checkbox"
-                  checked={guardianConsent}
-                  onChange={(e) => setGuardianConsent(e.target.checked)}
-                  className="mt-1 h-4 w-4"
-                />
-                <span>
-                  <strong>Xác nhận đồng ý của phụ huynh/người giám hộ:</strong>{' '}
-                  Võ sinh dưới {minAge} tuổi cần sự đồng ý của phụ huynh để kích hoạt hồ sơ
-                  và lưu trữ dữ liệu theo quy định bảo vệ trẻ em.
+          <div
+            className={`sm:col-span-2 rounded-md border p-3 ${
+              needsConsent
+                ? 'border-amber-300 bg-amber-50'
+                : 'border-slate-200 bg-white'
+            }`}
+          >
+            <label className="flex cursor-pointer items-start gap-2.5 text-sm text-slate-800">
+              <input
+                type="checkbox"
+                checked={guardianConsent}
+                onChange={(e) => setGuardianConsent(e.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-slate-300"
+              />
+              <span>
+                <strong className={needsConsent ? 'text-amber-900' : 'text-slate-900'}>
+                  Xác nhận đồng ý của phụ huynh / người giám hộ
+                </strong>{' '}
+                {needsConsent ? (
+                  <span className="ml-1 inline-block rounded bg-amber-200/80 px-1.5 py-0.5 text-[11px] font-semibold text-amber-950">
+                    Bắt buộc ({computedAge} tuổi &lt; {minAge})
+                  </span>
+                ) : computedAge !== null ? (
+                  <span className="text-xs text-slate-500">
+                    (Không bắt buộc — học viên {computedAge} tuổi)
+                  </span>
+                ) : (
+                  <span className="text-xs text-slate-500">
+                    (Bắt buộc khi kích hoạt học viên dưới {minAge} tuổi)
+                  </span>
+                )}
+                <span className="mt-0.5 block text-xs text-slate-600">
+                  Phụ huynh xác nhận đồng ý cho học viên tham gia tập luyện và lưu trữ hồ sơ tại CLB.
                 </span>
-              </label>
-            </div>
-          )}
+              </span>
+            </label>
+          </div>
 
           <div className="sm:col-span-2 flex justify-end gap-2">
             <button
               type="submit"
               disabled={submitting || !catalog}
-              className="min-h-[44px] rounded-lg bg-blue-700 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-60"
+              className="min-h-[40px] rounded-md bg-[#0F2942] px-5 py-2 text-sm font-medium text-white hover:bg-[#163A5C] disabled:opacity-60"
             >
               {submitting ? 'Đang lưu...' : 'Lưu hồ sơ võ sinh'}
             </button>
@@ -467,8 +518,8 @@ export function StudentsPanel({ canManage }: StudentsPanelProps) {
                         {(st.status === 'pending' || st.status === 'trial') && (
                           <button
                             type="button"
-                            onClick={() => void handleStatusChange(st, 'active')}
-                            className="text-xs font-medium text-blue-700 hover:underline"
+                            onClick={() => handleApproveClick(st)}
+                            className="text-xs font-medium text-[#0F2942] hover:underline"
                           >
                             Duyệt học
                           </button>
@@ -494,7 +545,7 @@ export function StudentsPanel({ canManage }: StudentsPanelProps) {
                         {st.status !== 'archived' && (
                           <button
                             type="button"
-                            onClick={() => void handleArchive(st)}
+                            onClick={() => setArchivingStudent(st)}
                             className="text-xs font-medium text-slate-600 hover:text-red-700 hover:underline"
                           >
                             Lưu trữ
@@ -509,6 +560,36 @@ export function StudentsPanel({ canManage }: StudentsPanelProps) {
           </table>
         </div>
       )}
+
+      <ConfirmModal
+        open={Boolean(approvingStudent)}
+        title="Xác nhận phụ huynh & Duyệt học"
+        description={
+          approvingStudent
+            ? `Học viên "${approvingStudent.fullName}" (${approvingStudent.age} tuổi, dưới ${minAge} tuổi) chưa ghi nhận xác nhận phụ huynh. Xác nhận phụ huynh đã đồng ý để kích hoạt hồ sơ Đang học?`
+            : ''
+        }
+        confirmLabel="Xác nhận phụ huynh đồng ý & Duyệt"
+        variant="primary"
+        busy={approvingBusy}
+        onConfirm={() => void confirmApproveWithConsent()}
+        onCancel={() => setApprovingStudent(null)}
+      />
+
+      <ConfirmModal
+        open={Boolean(archivingStudent)}
+        title="Lưu trữ hồ sơ võ sinh"
+        description={
+          archivingStudent
+            ? `Xác nhận chuyển hồ sơ võ sinh "${archivingStudent.fullName}" (${archivingStudent.studentCode}) sang trạng thái Đã lưu trữ? Toàn bộ lịch sử học tập và học phí vẫn được giữ nguyên.`
+            : ''
+        }
+        confirmLabel="Xác nhận lưu trữ"
+        variant="danger"
+        busy={archivingBusy}
+        onConfirm={() => void confirmArchiveStudent()}
+        onCancel={() => setArchivingStudent(null)}
+      />
     </div>
   );
 }

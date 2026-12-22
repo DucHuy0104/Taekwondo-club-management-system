@@ -63,6 +63,7 @@ export interface InvoiceItem {
   studentId: string;
   invoiceType: InvoiceType;
   billingPeriod: string | null;
+  note: string | null;
   subtotalVnd: string;
   discountVnd: string;
   finalAmountVnd: string;
@@ -184,6 +185,7 @@ export async function createInvoice(payload: {
   studentId: string;
   invoiceType: InvoiceType;
   billingPeriod: string;
+  note?: string;
   subtotalVnd: number;
   discountVnd?: number;
   dueDate: string;

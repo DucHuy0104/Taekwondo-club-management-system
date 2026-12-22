@@ -7,6 +7,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import {
+  BillingCycle,
   InvoiceStatus,
   InvoiceType,
   PaymentAttemptStatus,
@@ -63,6 +64,36 @@ export function getCurrentVnMonth(now = new Date()): string {
 export function getDefaultDueDateForMonth(month: string): Date {
   const [yearStr, monthStr] = month.split('-');
   return new Date(`${yearStr}-${monthStr}-10T00:00:00.000Z`);
+}
+
+export function getTodayVnDateOnly(now = new Date()): Date {
+  const vnTime = new Date(now.getTime() + 7 * 60 * 60 * 1000);
+  const year = vnTime.getUTCFullYear();
+  const month = String(vnTime.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(vnTime.getUTCDate()).padStart(2, '0');
+  return new Date(`${year}-${month}-${day}T00:00:00.000Z`);
+}
+
+export function getCycleDurationMonths(cycle: BillingCycle): number {
+  if (cycle === BillingCycle.quarterly) return 3;
+  if (cycle === BillingCycle.yearly) return 12;
+  return 1;
+}
+
+export function getMonthDiff(targetMonth: string, earlierMonth: string): number {
+  const [ty, tm] = targetMonth.split('-').map(Number);
+  const [ey, em] = earlierMonth.split('-').map(Number);
+  return (ty - ey) * 12 + (tm - em);
+}
+
+export function isMonthCoveredByCycle(
+  targetMonth: string,
+  billedMonth: string,
+  cycle: BillingCycle,
+): boolean {
+  const diff = getMonthDiff(targetMonth, billedMonth);
+  const duration = getCycleDurationMonths(cycle);
+  return diff >= 0 && diff < duration;
 }
 
 @Injectable()
@@ -262,7 +293,14 @@ export class BillingService {
       }),
       this.prisma.tuitionPlan.findUnique({
         where: { id: dto.tuitionPlanId },
-        select: { id: true, code: true, name: true, priceVnd: true, isActive: true },
+        select: {
+          id: true,
+          branchId: true,
+          code: true,
+          name: true,
+          priceVnd: true,
+          isActive: true,
+        },
       }),
     ]);
 
@@ -284,6 +322,13 @@ export class BillingService {
       throw new NotFoundException({
         code: 'TUITION_PLAN_NOT_FOUND',
         message: 'Gói học không tồn tại hoặc đang ngừng áp dụng.',
+        details: [],
+      });
+    }
+    if (plan.branchId !== student.branchId) {
+      throw new BadRequestException({
+        code: 'BRANCH_MISMATCH',
+        message: 'Gói học và học viên không thuộc cùng một chi nhánh.',
         details: [],
       });
     }
@@ -357,6 +402,8 @@ export class BillingService {
   // ==========================================
 
   async listInvoices(actor: AuthenticatedUser, query: ListInvoicesQuery) {
+    await this.syncOverdueInvoices(query.branchId);
+
     const where: Prisma.InvoiceWhereInput = {};
 
     if (query.billingPeriod) {
@@ -476,6 +523,14 @@ export class BillingService {
     }
 
     const finalAmount = dto.subtotalVnd - discount;
+    const dueDate = new Date(dto.dueDate);
+    const todayVn = getTodayVnDateOnly();
+    const initialStatus =
+      finalAmount === 0
+        ? InvoiceStatus.paid
+        : dueDate < todayVn
+          ? InvoiceStatus.overdue
+          : InvoiceStatus.unpaid;
     const invoiceCode = this.generateInvoiceCode(dto.billingPeriod);
 
     const created = await this.prisma.invoice.create({
@@ -486,11 +541,12 @@ export class BillingService {
         familyAccountId: student.familyAccountId,
         invoiceType: dto.invoiceType,
         billingPeriod: dto.billingPeriod,
+        note: dto.note?.trim() || null,
         subtotalVnd: BigInt(dto.subtotalVnd),
         discountVnd: BigInt(discount),
         finalAmountVnd: BigInt(finalAmount),
-        dueDate: new Date(dto.dueDate),
-        status: finalAmount === 0 ? InvoiceStatus.paid : InvoiceStatus.unpaid,
+        dueDate,
+        status: initialStatus,
       },
       include: {
         branch: { select: { id: true, code: true, name: true } },
@@ -566,22 +622,37 @@ export class BillingService {
             id: true,
             code: true,
             name: true,
+            billingCycle: true,
             priceVnd: true,
           },
         },
       },
     });
 
-    const existingInvoices = await this.prisma.invoice.findMany({
-      where: {
-        invoiceType: InvoiceType.recurring,
-        billingPeriod: dto.billingPeriod,
-        studentId: { in: subscriptions.map((s) => s.studentId) },
-      },
-      select: { studentId: true },
-    });
+    const studentIds = subscriptions.map((s) => s.studentId);
+    const existingInvoices =
+      studentIds.length > 0
+        ? await this.prisma.invoice.findMany({
+            where: {
+              invoiceType: InvoiceType.recurring,
+              status: { not: InvoiceStatus.void },
+              billingPeriod: { not: null },
+              studentId: { in: studentIds },
+            },
+            select: { studentId: true, billingPeriod: true },
+          })
+        : [];
 
-    const existingStudentIds = new Set(existingInvoices.map((i) => i.studentId));
+    const billedMonthsByStudent = new Map<string, string[]>();
+    for (const inv of existingInvoices) {
+      if (!inv.billingPeriod) continue;
+      const list = billedMonthsByStudent.get(inv.studentId) ?? [];
+      list.push(inv.billingPeriod);
+      billedMonthsByStudent.set(inv.studentId, list);
+    }
+
+    const periodStartDate = new Date(`${dto.billingPeriod}-01T00:00:00.000Z`);
+    const todayVn = getTodayVnDateOnly();
     const createdInvoices: Array<{
       id: string;
       invoiceCode: string;
@@ -592,13 +663,33 @@ export class BillingService {
     let totalCreatedAmount = 0n;
 
     for (const sub of subscriptions) {
-      if (existingStudentIds.has(sub.studentId)) {
+      if (sub.endDate && periodStartDate > sub.endDate) {
+        skippedCount += 1;
+        continue;
+      }
+
+      const prevMonths = billedMonthsByStudent.get(sub.studentId) ?? [];
+      const alreadyCovered = prevMonths.some((prev) =>
+        isMonthCoveredByCycle(
+          dto.billingPeriod,
+          prev,
+          sub.tuitionPlan.billingCycle,
+        ),
+      );
+      if (alreadyCovered) {
         skippedCount += 1;
         continue;
       }
 
       const amount = sub.tuitionPlan.priceVnd;
       const invoiceCode = this.generateInvoiceCode(dto.billingPeriod);
+      const initialStatus =
+        amount === 0n
+          ? InvoiceStatus.paid
+          : dueDate < todayVn
+            ? InvoiceStatus.overdue
+            : InvoiceStatus.unpaid;
+
       const created = await this.prisma.invoice.create({
         data: {
           invoiceCode,
@@ -607,11 +698,12 @@ export class BillingService {
           familyAccountId: sub.student.familyAccountId,
           invoiceType: InvoiceType.recurring,
           billingPeriod: dto.billingPeriod,
+          note: sub.tuitionPlan.name,
           subtotalVnd: amount,
           discountVnd: 0n,
           finalAmountVnd: amount,
           dueDate,
-          status: amount === 0n ? InvoiceStatus.paid : InvoiceStatus.unpaid,
+          status: initialStatus,
         },
         select: {
           id: true,
@@ -621,7 +713,8 @@ export class BillingService {
         },
       });
 
-      existingStudentIds.add(sub.studentId);
+      prevMonths.push(dto.billingPeriod);
+      billedMonthsByStudent.set(sub.studentId, prevMonths);
       createdInvoices.push(created);
       totalCreatedAmount += amount;
     }
@@ -807,10 +900,13 @@ export class BillingService {
       });
 
       const nextPaidTotal = alreadyPaid + amountBigInt;
+      const todayVn = getTodayVnDateOnly();
       const nextStatus =
         nextPaidTotal >= invoice.finalAmountVnd
           ? InvoiceStatus.paid
-          : InvoiceStatus.partial;
+          : invoice.dueDate < todayVn
+            ? InvoiceStatus.overdue
+            : InvoiceStatus.partial;
 
       const updatedInvoice = await tx.invoice.update({
         where: { id: invoiceId },
@@ -866,6 +962,8 @@ export class BillingService {
   async getMonthlyAccountingSummary(month?: string, branchId?: string) {
     const targetMonth = month?.trim() || getCurrentVnMonth();
     this.assertValidMonth(targetMonth);
+
+    await this.syncOverdueInvoices(branchId);
 
     const { startUtc, endUtc } = getMonthUtcBoundsForVn(targetMonth);
 
@@ -1047,6 +1145,18 @@ export class BillingService {
       paidAmountVnd,
       remainingAmountVnd,
     };
+  }
+
+  private async syncOverdueInvoices(branchId?: string) {
+    const todayVn = getTodayVnDateOnly();
+    await this.prisma.invoice.updateMany({
+      where: {
+        status: { in: [InvoiceStatus.unpaid, InvoiceStatus.partial] },
+        dueDate: { lt: todayVn },
+        ...(branchId ? { branchId } : {}),
+      },
+      data: { status: InvoiceStatus.overdue },
+    });
   }
 
   private assertValidMonth(month: string) {

@@ -1,54 +1,37 @@
 {
   "app": {
-    "title": "Hệ thống Quản lý CLB Võ thuật Taekwondo",
-    "subtitle": "Nền tảng vận hành toàn diện — Hồ sơ võ sinh, Lớp học, Điểm danh, Học phí & Cấp đai",
-    "phaseBadge": "Pha 1 — MVP (4 vai trò gọn nhẹ · Chủ CLB kiêm Học vụ & Kế toán tháng)",
-    "loginCta": "Đăng nhập hệ thống",
-    "dashboardCta": "Vào bảng điều khiển"
-  },
-  "spaces": {
-    "backoffice": {
-      "title": "Chủ CLB (Admin)",
-      "description": "Toàn quyền tiếp nhận đăng ký võ sinh, quản lý đa lớp học, phân công HLV, thu học phí và kế toán khoản thu tháng."
-    },
-    "instructor": {
-      "title": "Huấn luyện viên",
-      "description": "Điểm danh nhanh theo buổi trên tablet/mobile, ghi chú luyện tập và cảnh báo vắng."
-    },
-    "parent": {
-      "title": "Cổng Phụ huynh & Võ sinh",
-      "description": "Theo dõi lịch học, chuyên cần, học phí qua Tài khoản gia đình (Family Account)."
-    }
+    "title": "CLB Taekwondo",
+    "fullTitle": "Câu lạc bộ Võ thuật Taekwondo",
+    "subtitle": "Hệ thống quản lý học viên, lớp tập và thu học phí hàng tháng.",
+    "phaseBadge": "Đào tạo Taekwondo chuẩn Liên đoàn",
+    "loginCta": "Đăng nhập",
+    "dashboardCta": "Trang quản lý"
   },
   "auth": {
     "loginTitle": "Đăng nhập hệ thống",
-    "loginSubtitle": "Sử dụng email hoặc số điện thoại được CLB cấp",
+    "loginSubtitle": "Dành cho Chủ CLB, Huấn luyện viên, Phụ huynh và Học viên",
     "identifierLabel": "Email hoặc Số điện thoại",
     "identifierPlaceholder": "admin@taekwondo.local",
     "passwordLabel": "Mật khẩu",
-    "passwordPlaceholder": "Nhập mật khẩu...",
+    "passwordPlaceholder": "Nhập mật khẩu",
     "submit": "Đăng nhập",
-    "submitting": "Đang xác thực...",
+    "submitting": "Đang đăng nhập...",
     "logout": "Đăng xuất",
     "unauthorized": "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.",
-    "forbidden": "Bạn không có quyền truy cập khu vực này."
+    "forbidden": "Bạn không có quyền truy cập mục này."
   },
   "dashboard": {
     "welcome": "Xin chào",
-    "rolesLabel": "Vai trò được phân quyền",
+    "rolesLabel": "Vai trò",
     "tabOverview": "Tổng quan",
-    "tabStudents": "Hồ sơ Võ sinh",
-    "tabClasses": "Lớp học & Lịch học",
-    "tabBilling": "Học phí & Kế toán tháng",
-    "tabUsers": "Tài khoản & Phân quyền",
-    "tabAudit": "Nhật ký hệ thống (Audit Log)",
-    "loading": "Đang tải dữ liệu...",
+    "tabStudents": "Học viên",
+    "tabClasses": "Lớp tập & Lịch",
+    "tabBilling": "Thu học phí & Sổ quỹ",
+    "tabUsers": "Tài khoản",
+    "tabAudit": "Nhật ký thao tác",
+    "loading": "Đang tải...",
     "emptyUsers": "Chưa có tài khoản nào.",
-    "emptyAudit": "Chưa có bản ghi nhật ký nào.",
-    "adminOnlyNotice": "Khu vực này chỉ dành cho Quản trị viên (Admin)."
-  },
-  "status": {
-    "apiEndpointLabel": "Điểm kết nối API Backend",
-    "docsHint": "Tài liệu hợp đồng API (Swagger): /api/docs"
+    "emptyAudit": "Chưa có dữ liệu nhật ký.",
+    "adminOnlyNotice": "Mục này chỉ dành cho Chủ CLB."
   }
 }

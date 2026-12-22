@@ -12,12 +12,18 @@ export function formatDayOfWeekVn(dayOfWeek: number): string {
   return DAY_LABELS[dayOfWeek] || `Thứ ${dayOfWeek}`;
 }
 
-export function getCapacitySummary(activeCount: number, maxCapacity: number) {
-  const safeMax = Math.max(1, maxCapacity);
-  const percent = Math.min(100, Math.round((activeCount / safeMax) * 100));
+// CR-02: maxCapacity <= 0 means unlimited; > 0 means capped capacity
+export function getCapacitySummary(activeCount: number, maxCapacity = 0) {
+  if (maxCapacity <= 0) {
+    return {
+      isUnlimited: true,
+      isFull: false,
+      label: `${activeCount} (Không giới hạn)`,
+    };
+  }
   return {
-    percent,
-    isFull: activeCount >= safeMax,
+    isUnlimited: false,
+    isFull: activeCount >= maxCapacity,
     label: `${activeCount}/${maxCapacity}`,
   };
 }

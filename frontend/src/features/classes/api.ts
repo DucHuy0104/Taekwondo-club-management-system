@@ -85,7 +85,7 @@ export interface CreateClassPayload {
   branchId: string;
   name: string;
   targetGroup?: string;
-  maxCapacity: number;
+  maxCapacity?: number;
   colorHex?: string;
   schedules?: Array<{
     instructorId: string;
@@ -108,6 +108,22 @@ export async function fetchClasses(search?: string) {
 export async function createClass(payload: CreateClassPayload) {
   return apiFetch<TrainingClassItem>('/classes', {
     method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateClass(
+  classId: string,
+  payload: {
+    name?: string;
+    targetGroup?: string;
+    maxCapacity?: number;
+    colorHex?: string;
+    status?: ClassStatus;
+  },
+) {
+  return apiFetch<TrainingClassItem>(`/classes/${classId}`, {
+    method: 'PATCH',
     body: JSON.stringify(payload),
   });
 }

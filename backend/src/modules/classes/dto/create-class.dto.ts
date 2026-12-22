@@ -70,11 +70,16 @@ export class CreateClassDto {
   @MaxLength(100)
   targetGroup?: string;
 
-  @ApiProperty({ example: 20, description: 'Sức chứa tối đa (> 0, BR-09)' })
-  @IsInt({ message: 'Sức chứa tối đa phải là số nguyên.' })
-  @Min(1, { message: 'Sức chứa tối đa phải lớn hơn 0.' })
-  @Max(500)
-  maxCapacity: number;
+  @ApiPropertyOptional({
+    example: 20,
+    default: 0,
+    description: 'Sức chứa lớp học (0 = không giới hạn, 1..500 = giới hạn sĩ số — CR-02)',
+  })
+  @IsOptional()
+  @IsInt({ message: 'Sức chứa phải là số nguyên.' })
+  @Min(0, { message: 'Sức chứa không được nhỏ hơn 0.' })
+  @Max(500, { message: 'Sức chứa giới hạn tối đa là 500 (hoặc chọn 0 cho không giới hạn).' })
+  maxCapacity?: number;
 
   @ApiPropertyOptional({ example: '#2563EB' })
   @IsOptional()

@@ -24,7 +24,10 @@ describe('StudentsService (UC-02, BR-04, BR-05, TC-01, TC-09, TC-11)', () => {
       findMany: jest.Mock;
       count: jest.Mock;
     };
-    enrollment: { findFirst: jest.Mock };
+    enrollment: { findFirst: jest.Mock; updateMany: jest.Mock };
+    waitingList: { updateMany: jest.Mock };
+    studentSubscription: { updateMany: jest.Mock };
+    $transaction: jest.Mock;
   };
   let auditService: { log: jest.Mock };
 
@@ -80,7 +83,17 @@ describe('StudentsService (UC-02, BR-04, BR-05, TC-01, TC-09, TC-11)', () => {
       },
       enrollment: {
         findFirst: jest.fn(),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
+      waitingList: {
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      },
+      studentSubscription: {
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      $transaction: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) =>
+        cb(prisma),
+      ),
     };
 
     auditService = {
@@ -189,11 +202,19 @@ describe('StudentsService (UC-02, BR-04, BR-05, TC-01, TC-09, TC-11)', () => {
     const res = await service.archive('st-1', adminActor, '127.0.0.1');
 
     expect(res.status).toBe(StudentStatus.archived);
+    expect(res.droppedEnrollmentsCount).toBe(1);
+    expect(res.deactivatedSubscriptionsCount).toBe(1);
+    expect(prisma.enrollment.updateMany).toHaveBeenCalled();
+    expect(prisma.studentSubscription.updateMany).toHaveBeenCalled();
     expect(auditService.log).toHaveBeenCalledWith(
       expect.objectContaining({
         action: 'STUDENT_ARCHIVED',
         beforeData: { status: StudentStatus.active },
-        afterData: { status: StudentStatus.archived },
+        afterData: expect.objectContaining({
+          status: StudentStatus.archived,
+          droppedEnrollmentsCount: 1,
+          deactivatedSubscriptionsCount: 1,
+        }),
       }),
     );
   });

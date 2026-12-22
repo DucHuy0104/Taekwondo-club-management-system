@@ -23,6 +23,7 @@ import {
   RosterResponse,
   TrainingClassItem,
   transferStudentClass,
+  updateClass,
 } from './api';
 import { formatDayOfWeekVn, getCapacitySummary } from './class-utils';
 
@@ -43,6 +44,10 @@ const CLASS_COLOR_PRESETS = [
   { hex: '#7C3AED', label: 'Tím' },
   { hex: '#0891B2', label: 'Xanh ngọc' },
 ] as const;
+
+function cleanDisplayName(name: string): string {
+  return name.replace(/\s*\(Dev\)\s*$/i, '').trim();
+}
 
 interface ClassesPanelProps {
   canManage: boolean;
@@ -72,6 +77,7 @@ export function ClassesPanel({ canManage }: ClassesPanelProps) {
   const [branchId, setBranchId] = useState('');
   const [className, setClassName] = useState('');
   const [targetGroup, setTargetGroup] = useState('');
+  const [isUnlimitedCap, setIsUnlimitedCap] = useState(true);
   const [maxCapacity, setMaxCapacity] = useState('20');
   const [colorHex, setColorHex] = useState('#2563EB');
   const [schedules, setSchedules] = useState<ScheduleDraft[]>([]);
@@ -81,6 +87,9 @@ export function ClassesPanel({ canManage }: ClassesPanelProps) {
   const [sessions, setSessions] = useState<ClassSessionItem[]>([]);
   const [enrollStudentId, setEnrollStudentId] = useState('');
   const [transferTargetByStudent, setTransferTargetByStudent] = useState<Record<string, string>>({});
+  const [editCapUnlimited, setEditCapUnlimited] = useState(true);
+  const [editCapValue, setEditCapValue] = useState('20');
+  const [savingCap, setSavingCap] = useState(false);
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(search.trim()), 250);
@@ -154,6 +163,9 @@ export function ClassesPanel({ canManage }: ClassesPanelProps) {
       ]);
       setRoster(rosterRes);
       setSessions(sessionsRes.items);
+      const isUnl = rosterRes.class.maxCapacity <= 0;
+      setEditCapUnlimited(isUnl);
+      setEditCapValue(isUnl ? '20' : String(rosterRes.class.maxCapacity));
     } catch (err) {
       setError(formatApiError(err, 'Không thể tải chi tiết lớp học.'));
     }
@@ -207,7 +219,7 @@ export function ClassesPanel({ canManage }: ClassesPanelProps) {
         branchId,
         name: className,
         targetGroup: targetGroup || undefined,
-        maxCapacity: Number(maxCapacity),
+        maxCapacity: isUnlimitedCap ? 0 : Number(maxCapacity),
         colorHex,
         schedules: schedules.filter((s) => Boolean(s.instructorId)),
       });
@@ -221,6 +233,30 @@ export function ClassesPanel({ canManage }: ClassesPanelProps) {
       setError(formatApiError(err, 'Không thể tạo lớp học.'));
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function handleSaveCapacity(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!selectedClassId) return;
+    setSavingCap(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const nextCap = editCapUnlimited ? 0 : Number(editCapValue);
+      await updateClass(selectedClassId, { maxCapacity: nextCap });
+      setNotice({
+        type: 'success',
+        text:
+          nextCap === 0
+            ? 'Đã đổi sức chứa lớp sang Không giới hạn.'
+            : `Đã cập nhật sức chứa tối đa của lớp thành ${nextCap} học viên.`,
+      });
+      await Promise.all([loadClasses(), loadSelectedClass(selectedClassId)]);
+    } catch (err) {
+      setError(formatApiError(err, 'Không thể cập nhật sức chứa lớp.'));
+    } finally {
+      setSavingCap(false);
     }
   }
 
@@ -292,7 +328,7 @@ export function ClassesPanel({ canManage }: ClassesPanelProps) {
           <button
             type="button"
             onClick={() => setShowCreateForm((prev) => !prev)}
-            className="min-h-[44px] rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800"
+            className="min-h-[40px] rounded-md bg-[#0F2942] px-4 py-2 text-sm font-medium text-white hover:bg-[#163A5C]"
           >
             {showCreateForm ? 'Đóng biểu mẫu' : '+ Tạo lớp học mới'}
           </button>
@@ -373,19 +409,37 @@ export function ClassesPanel({ canManage }: ClassesPanelProps) {
             </div>
 
             <div>
-              <label htmlFor="cls-cap" className="block text-sm font-medium text-slate-700">
-                Sức chứa tối đa *
-              </label>
-              <input
-                id="cls-cap"
-                type="number"
-                min={1}
-                max={500}
-                required
-                value={maxCapacity}
-                onChange={(e) => setMaxCapacity(e.target.value)}
-                className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-              />
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="cls-cap" className="block text-sm font-medium text-slate-700">
+                  Sức chứa lớp
+                </label>
+                <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-[#0F2942]">
+                  <input
+                    type="checkbox"
+                    checked={isUnlimitedCap}
+                    onChange={(e) => setIsUnlimitedCap(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded border-slate-300"
+                  />
+                  Không giới hạn
+                </label>
+              </div>
+              {isUnlimitedCap ? (
+                <p className="mt-1 flex h-[38px] items-center rounded-md border border-slate-200 bg-slate-100 px-3 text-sm text-slate-600">
+                  Không giới hạn số lượng học viên
+                </p>
+              ) : (
+                <input
+                  id="cls-cap"
+                  type="number"
+                  min={1}
+                  max={500}
+                  required
+                  value={maxCapacity}
+                  onChange={(e) => setMaxCapacity(e.target.value)}
+                  placeholder="VD: 20"
+                  className="mt-1 block h-[38px] w-full rounded-md border border-slate-300 bg-white px-3 text-sm tabular-nums"
+                />
+              )}
             </div>
 
             <div className="sm:col-span-2">
@@ -525,7 +579,7 @@ export function ClassesPanel({ canManage }: ClassesPanelProps) {
                 >
                   {instructors.map((inst) => (
                     <option key={inst.id} value={inst.id}>
-                      {inst.user.fullName}
+                      {cleanDisplayName(inst.user.fullName)}
                     </option>
                   ))}
                 </select>
@@ -557,7 +611,7 @@ export function ClassesPanel({ canManage }: ClassesPanelProps) {
             <button
               type="submit"
               disabled={submitting}
-              className="min-h-[44px] rounded-lg bg-blue-700 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-60"
+              className="min-h-[40px] rounded-md bg-[#0F2942] px-5 py-2 text-sm font-medium text-white hover:bg-[#163A5C] disabled:opacity-60"
             >
               {submitting ? 'Đang tạo...' : 'Lưu lớp học'}
             </button>
@@ -579,9 +633,9 @@ export function ClassesPanel({ canManage }: ClassesPanelProps) {
             return (
               <article
                 key={cls.id}
-                className={`rounded-xl border p-4 transition ${
+                className={`rounded-lg border p-4 transition ${
                   selected
-                    ? 'border-blue-600 bg-blue-50/40 ring-1 ring-blue-600'
+                    ? 'border-[#0F2942] bg-[#EEF4F9]/40 ring-1 ring-[#0F2942]'
                     : 'border-slate-200 bg-white'
                 }`}
               >
@@ -601,13 +655,13 @@ export function ClassesPanel({ canManage }: ClassesPanelProps) {
                     </p>
                   </div>
                   <span
-                    className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                    className={`rounded-md border px-2.5 py-0.5 text-xs font-medium tabular-nums ${
                       cap.isFull
-                        ? 'bg-amber-100 text-amber-800'
-                        : 'bg-emerald-100 text-emerald-800'
+                        ? 'border-amber-200 bg-amber-50 text-amber-800'
+                        : 'border-slate-200 bg-slate-50 text-slate-700'
                     }`}
                   >
-                    Sĩ số {cap.label}
+                    Sĩ số: {cap.label}
                   </span>
                 </div>
 
@@ -616,7 +670,7 @@ export function ClassesPanel({ canManage }: ClassesPanelProps) {
                     {cls.schedules.map((sc) => (
                       <li key={sc.id}>
                         {formatDayOfWeekVn(sc.dayOfWeek)} ({sc.startTime}–{sc.endTime}) —{' '}
-                        {sc.instructorName}
+                        {cleanDisplayName(sc.instructorName)}
                         {sc.roomName ? ` · ${sc.roomName}` : ''}
                       </li>
                     ))}
@@ -625,12 +679,20 @@ export function ClassesPanel({ canManage }: ClassesPanelProps) {
 
                 <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
                   <span className="text-xs text-slate-500">
-                    Danh sách chờ: <strong>{cls.waitingListCount}</strong>
+                    {cap.isUnlimited ? (
+                      <>
+                        Sức chứa: <strong>Không giới hạn</strong>
+                      </>
+                    ) : (
+                      <>
+                        Danh sách chờ: <strong className="tabular-nums">{cls.waitingListCount}</strong>
+                      </>
+                    )}
                   </span>
                   <button
                     type="button"
                     onClick={() => setSelectedClassId(cls.id)}
-                    className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
                   >
                     {selected ? 'Đang xem chi tiết' : 'Quản lý ghi danh & lịch'}
                   </button>
@@ -649,20 +711,64 @@ export function ClassesPanel({ canManage }: ClassesPanelProps) {
                 Chi tiết lớp: {roster.class.name} ({roster.class.code})
               </h3>
               <p className="text-xs text-slate-600">
-                Sĩ số đang học: {roster.enrollments.length}/{roster.class.maxCapacity} · Danh
-                sách chờ: {roster.waitingList.length}
+                Sĩ số đang học:{' '}
+                <strong className="tabular-nums">
+                  {roster.class.maxCapacity <= 0
+                    ? `${roster.enrollments.length} học viên (Không giới hạn)`
+                    : `${roster.enrollments.length}/${roster.class.maxCapacity}`}
+                </strong>
+                {roster.class.maxCapacity > 0 && (
+                  <> · Danh sách chờ: {roster.waitingList.length}</>
+                )}
               </p>
             </div>
             {canManage && (
               <button
                 type="button"
                 onClick={() => void handleGenerateSessions()}
-                className="min-h-[40px] rounded-lg border border-blue-700 bg-white px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50"
+                className="min-h-[38px] rounded-md border border-[#0F2942] bg-white px-3 py-1.5 text-xs font-medium text-[#0F2942] hover:bg-slate-50"
               >
                 Sinh buổi học 14 ngày tới
               </button>
             )}
           </div>
+
+          {canManage && (
+            <form
+              onSubmit={handleSaveCapacity}
+              className="flex flex-wrap items-center gap-3 rounded-md border border-slate-200 bg-white px-3.5 py-2.5 text-xs"
+            >
+              <span className="font-semibold text-slate-700">Chỉnh sức chứa:</span>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={editCapUnlimited}
+                  onChange={(e) => setEditCapUnlimited(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded border-slate-300"
+                />
+                Không giới hạn
+              </label>
+              {!editCapUnlimited && (
+                <input
+                  type="number"
+                  aria-label="Số lượng học viên tối đa"
+                  min={1}
+                  max={500}
+                  required
+                  value={editCapValue}
+                  onChange={(e) => setEditCapValue(e.target.value)}
+                  className="h-8 w-24 rounded-md border border-slate-300 bg-white px-2.5 text-sm tabular-nums"
+                />
+              )}
+              <button
+                type="submit"
+                disabled={savingCap}
+                className="h-8 rounded-md bg-[#0F2942] px-3 text-xs font-medium text-white hover:bg-[#163A5C] disabled:opacity-50"
+              >
+                {savingCap ? 'Đang lưu...' : 'Lưu sức chứa'}
+              </button>
+            </form>
+          )}
 
           {canManage && (
             <form onSubmit={handleEnroll} className="flex flex-wrap gap-2">
@@ -683,14 +789,14 @@ export function ClassesPanel({ canManage }: ClassesPanelProps) {
               </select>
               <button
                 type="submit"
-                className="min-h-[44px] rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800"
+                className="min-h-[40px] rounded-md bg-[#0F2942] px-4 py-2 text-sm font-medium text-white hover:bg-[#163A5C]"
               >
                 Ghi danh
               </button>
             </form>
           )}
 
-          <div className="grid gap-4 lg:grid-cols-2">
+          <div className={roster.class.maxCapacity > 0 || roster.waitingList.length > 0 ? 'grid gap-4 lg:grid-cols-2' : ''}>
             <div className="rounded-lg border border-slate-200 bg-white p-4">
               <h4 className="text-sm font-semibold text-slate-900">
                 Võ sinh đang học ({roster.enrollments.length})
@@ -750,40 +856,44 @@ export function ClassesPanel({ canManage }: ClassesPanelProps) {
               )}
             </div>
 
-            <div className="rounded-lg border border-amber-200 bg-amber-50/40 p-4">
-              <h4 className="text-sm font-semibold text-amber-900">
-                Danh sách chờ — Waiting List ({roster.waitingList.length})
-              </h4>
-              {roster.waitingList.length === 0 ? (
-                <p className="mt-2 text-xs text-slate-600">
-                  Không có võ sinh đang chờ suất.
-                </p>
-              ) : (
-                <ul className="mt-2 divide-y divide-amber-100 text-sm">
-                  {roster.waitingList.map((wl) => (
-                    <li key={wl.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                      <div>
-                        <span className="font-medium text-slate-900">
-                          #{wl.priorityOrder} — {wl.student.fullName}
-                        </span>
-                        <span className="ml-2 font-mono text-xs text-slate-600">
-                          {wl.student.studentCode}
-                        </span>
-                      </div>
-                      {canManage && roster.enrollments.length < roster.class.maxCapacity && (
-                        <button
-                          type="button"
-                          onClick={() => void handlePromoteWaiting(wl.id)}
-                          className="rounded bg-emerald-700 px-2.5 py-1 text-xs font-medium text-white hover:bg-emerald-800"
-                        >
-                          Đưa vào lớp
-                        </button>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
+            {(roster.class.maxCapacity > 0 || roster.waitingList.length > 0) && (
+              <div className="rounded-lg border border-amber-200 bg-amber-50/40 p-4">
+                <h4 className="text-sm font-semibold text-amber-900">
+                  Danh sách chờ ({roster.waitingList.length})
+                </h4>
+                {roster.waitingList.length === 0 ? (
+                  <p className="mt-2 text-xs text-slate-600">
+                    Chưa có học viên nào trong danh sách chờ.
+                  </p>
+                ) : (
+                  <ul className="mt-2 divide-y divide-amber-100 text-sm">
+                    {roster.waitingList.map((wl) => (
+                      <li key={wl.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                        <div>
+                          <span className="font-medium text-slate-900">
+                            #{wl.priorityOrder} — {wl.student.fullName}
+                          </span>
+                          <span className="ml-2 font-mono text-xs text-slate-600">
+                            {wl.student.studentCode}
+                          </span>
+                        </div>
+                        {canManage &&
+                          (roster.class.maxCapacity <= 0 ||
+                            roster.enrollments.length < roster.class.maxCapacity) && (
+                            <button
+                              type="button"
+                              onClick={() => void handlePromoteWaiting(wl.id)}
+                              className="rounded bg-emerald-700 px-2.5 py-1 text-xs font-medium text-white hover:bg-emerald-800"
+                            >
+                              Đưa vào lớp
+                            </button>
+                          )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="rounded-lg border border-slate-200 bg-white p-4">
@@ -805,7 +915,11 @@ export function ClassesPanel({ canManage }: ClassesPanelProps) {
                       {formatDateVn(ses.sessionDate)} · {ses.startTime}–{ses.endTime}
                     </p>
                     <p className="mt-0.5 text-slate-600">
-                      HLV: {ses.substituteInstructor?.user.fullName || ses.instructor.user.fullName}
+                      HLV:{' '}
+                      {cleanDisplayName(
+                        ses.substituteInstructor?.user.fullName ||
+                          ses.instructor.user.fullName,
+                      )}
                     </p>
                   </div>
                 ))}
