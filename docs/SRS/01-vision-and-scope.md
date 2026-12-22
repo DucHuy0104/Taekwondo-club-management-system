@@ -80,7 +80,7 @@
 
 ### 4.3. Phụ thuộc (`Dependencies`)
 - `DEP-01`: Dịch vụ bên thứ ba: Cổng thanh toán (`VNPay-QR` / `MoMo`), `Zalo OA (ZNS)`, máy chủ `SMTP` gửi Email, dịch vụ lưu trữ file (`S3` / `Cloudinary`).
-- `DEP-02`: Quy trình Git & CI/CD trên GitHub theo [Skill_git.md](../../Skill_git.md) (`main` / `develop` / `feature/*`, PR review).
+- `DEP-02`: Quy trình Git & CI/CD trên GitHub (`main` / `develop` / `feature/*`, Conventional Commits, PR review và GitHub Actions CI bắt buộc xanh trước khi merge).
 
 ---
 

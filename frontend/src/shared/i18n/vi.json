@@ -2,7 +2,7 @@
   "app": {
     "title": "Hệ thống Quản lý CLB Võ thuật Taekwondo",
     "subtitle": "Nền tảng vận hành toàn diện — Hồ sơ võ sinh, Lớp học, Điểm danh, Học phí & Cấp đai",
-    "phaseBadge": "Pha 1 — MVP (Lát cắt #1: Auth + RBAC + Audit)",
+    "phaseBadge": "Pha 1 — MVP (Lát cắt #1 & #2: Auth + RBAC + Võ sinh)",
     "loginCta": "Đăng nhập hệ thống",
     "dashboardCta": "Vào bảng điều khiển"
   },
@@ -37,6 +37,7 @@
     "welcome": "Xin chào",
     "rolesLabel": "Vai trò được phân quyền",
     "tabOverview": "Tổng quan",
+    "tabStudents": "Hồ sơ Võ sinh",
     "tabUsers": "Tài khoản & Phân quyền",
     "tabAudit": "Nhật ký hệ thống (Audit Log)",
     "loading": "Đang tải dữ liệu...",
