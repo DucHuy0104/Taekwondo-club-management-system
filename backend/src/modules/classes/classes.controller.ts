@@ -145,11 +145,29 @@ export class ClassesController {
     return this.classesService.transferStudent(dto, actor, req.ip);
   }
 
+  @Post(':id/waiting-list/:entryId/promote')
+  @HttpCode(HttpStatus.OK)
+  @Roles(RoleCode.ADMIN, RoleCode.RECEPTIONIST)
+  @ApiOperation({
+    summary: 'Đưa võ sinh từ Danh sách chờ vào lớp khi có suất trống',
+  })
+  promoteFromWaitingList(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('entryId', ParseUUIDPipe) entryId: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.classesService.promoteFromWaitingList(id, entryId, actor, req.ip);
+  }
+
   @Get(':id/sessions')
   @Roles(RoleCode.ADMIN, RoleCode.RECEPTIONIST, RoleCode.INSTRUCTOR)
   @ApiOperation({ summary: 'Danh sách buổi học (Sessions) của lớp' })
-  listSessions(@Param('id', ParseUUIDPipe) id: string) {
-    return this.classesService.listSessions(id);
+  listSessions(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.classesService.listSessions(id, actor);
   }
 
   @Post(':id/sessions/generate')

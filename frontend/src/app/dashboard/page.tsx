@@ -3,8 +3,8 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import vi from '@/shared/i18n/vi.json';
-import { formatDateVn } from '@/shared/utils/format';
-import { ApiError } from '@/shared/api/client';
+import { formatDateTimeVn, formatDateVn } from '@/shared/utils/format';
+import { formatApiError } from '@/shared/api/client';
 import {
   AuditLogItem,
   AuthUser,
@@ -19,6 +19,22 @@ import { ClassesPanel } from '@/features/classes/ClassesPanel';
 
 type TabKey = 'overview' | 'students' | 'classes' | 'users' | 'audit';
 
+const ROLE_LABELS: Record<string, string> = {
+  ADMIN: 'Quản trị viên',
+  INSTRUCTOR: 'Huấn luyện viên',
+  RECEPTIONIST: 'Lễ tân / Học vụ',
+  ACCOUNTANT: 'Kế toán',
+  PARENT: 'Phụ huynh',
+  STUDENT: 'Học sinh',
+  EXAMINER: 'Ban giám khảo',
+};
+
+const USER_STATUS_LABELS: Record<string, string> = {
+  active: 'Đang hoạt động',
+  locked: 'Đang khóa',
+  inactive: 'Ngừng hoạt động',
+};
+
 export default function DashboardPage() {
   const router = useRouter();
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -32,6 +48,12 @@ export default function DashboardPage() {
   const isAdmin = user?.roles.includes('ADMIN') ?? false;
   const canManageStudents =
     (user?.roles.includes('ADMIN') || user?.roles.includes('RECEPTIONIST')) ??
+    false;
+  const canViewClasses =
+    (user?.roles.includes('ADMIN') ||
+      user?.roles.includes('RECEPTIONIST') ||
+      user?.roles.includes('INSTRUCTOR') ||
+      user?.roles.includes('ACCOUNTANT')) ??
     false;
 
   useEffect(() => {
@@ -60,14 +82,14 @@ export default function DashboardPage() {
       setError(null);
       fetchUsers()
         .then((res) => setUsers(res.items))
-        .catch((err: ApiError) => setError(err?.message || vi.auth.forbidden))
+        .catch((err) => setError(formatApiError(err, vi.auth.forbidden)))
         .finally(() => setTabLoading(false));
     } else if (activeTab === 'audit') {
       setTabLoading(true);
       setError(null);
       fetchAuditLogs()
         .then((res) => setAuditLogs(res.items))
-        .catch((err: ApiError) => setError(err?.message || vi.auth.forbidden))
+        .catch((err) => setError(formatApiError(err, vi.auth.forbidden)))
         .finally(() => setTabLoading(false));
     }
   }, [activeTab, isAdmin, user]);
@@ -105,7 +127,7 @@ export default function DashboardPage() {
           <p className="mt-1 text-xs text-slate-600">
             {vi.dashboard.rolesLabel}:{' '}
             <span className="font-semibold text-slate-800">
-              {user.roles.join(', ') || '—'}
+              {user.roles.map((r) => ROLE_LABELS[r] || r).join(', ') || '—'}
             </span>
           </p>
         </div>
@@ -141,17 +163,19 @@ export default function DashboardPage() {
         >
           {vi.dashboard.tabStudents}
         </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('classes')}
-          className={`min-h-[44px] rounded-lg px-4 py-2 text-sm font-medium ${
-            activeTab === 'classes'
-              ? 'bg-blue-700 text-white'
-              : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-          }`}
-        >
-          {vi.dashboard.tabClasses}
-        </button>
+        {canViewClasses && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('classes')}
+            className={`min-h-[44px] rounded-lg px-4 py-2 text-sm font-medium ${
+              activeTab === 'classes'
+                ? 'bg-blue-700 text-white'
+                : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            {vi.dashboard.tabClasses}
+          </button>
+        )}
         {isAdmin && (
           <>
             <button
@@ -251,11 +275,11 @@ export default function DashboardPage() {
                           {u.email || u.phone || '—'}
                         </td>
                         <td className="py-2.5 pr-4 text-slate-700">
-                          {u.roles.map((r) => r.code).join(', ')}
+                          {u.roles.map((r) => ROLE_LABELS[r.code] || r.name).join(', ')}
                         </td>
                         <td className="py-2.5 pr-4">
                           <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
-                            {u.status}
+                            {USER_STATUS_LABELS[u.status] || u.status}
                           </span>
                         </td>
                         <td className="py-2.5 text-slate-600">
@@ -301,10 +325,10 @@ export default function DashboardPage() {
                           {item.actor?.fullName || 'Hệ thống'}
                         </td>
                         <td className="py-2.5 pr-4 text-slate-600">
-                          {item.actorRole || '—'}
+                          {item.actorRole ? ROLE_LABELS[item.actorRole] || item.actorRole : '—'}
                         </td>
                         <td className="py-2.5 text-slate-600">
-                          {formatDateVn(item.createdAt)}
+                          {formatDateTimeVn(item.createdAt)}
                         </td>
                       </tr>
                     ))}

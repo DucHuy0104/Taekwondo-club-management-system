@@ -16,7 +16,7 @@ describe('StudentsService (UC-02, BR-04, BR-05, TC-01, TC-09, TC-11)', () => {
   let prisma: {
     systemSetting: { findFirst: jest.Mock };
     beltRank: { findUnique: jest.Mock; findMany: jest.Mock };
-    branch: { findMany: jest.Mock };
+    branch: { findMany: jest.Mock; findUnique: jest.Mock };
     student: {
       create: jest.Mock;
       findUnique: jest.Mock;
@@ -60,6 +60,7 @@ describe('StudentsService (UC-02, BR-04, BR-05, TC-01, TC-09, TC-11)', () => {
       },
       branch: {
         findMany: jest.fn().mockResolvedValue([]),
+        findUnique: jest.fn().mockResolvedValue({ id: 'branch-1', status: 'active' }),
       },
       student: {
         create: jest.fn(),
@@ -165,11 +166,13 @@ describe('StudentsService (UC-02, BR-04, BR-05, TC-01, TC-09, TC-11)', () => {
   it('TC-11 / BR-05: archives student (soft-delete) instead of hard delete and writes audit log', async () => {
     prisma.student.findUnique.mockResolvedValue({
       id: 'st-1',
+      branchId: 'branch-1',
       studentCode: 'VS-20261222-0001',
       status: StudentStatus.active,
     });
     prisma.student.update.mockResolvedValue({
       id: 'st-1',
+      branchId: 'branch-1',
       studentCode: 'VS-20261222-0001',
       status: StudentStatus.archived,
     });
@@ -184,5 +187,18 @@ describe('StudentsService (UC-02, BR-04, BR-05, TC-01, TC-09, TC-11)', () => {
         afterData: { status: StudentStatus.archived },
       }),
     );
+  });
+
+  it('BR-12: blocks Receptionist from archiving student in another branch (403 SCOPE_FORBIDDEN)', async () => {
+    prisma.student.findUnique.mockResolvedValue({
+      id: 'st-other-branch',
+      branchId: 'branch-2',
+      studentCode: 'VS-20261222-0002',
+      status: StudentStatus.active,
+    });
+
+    await expect(
+      service.archive('st-other-branch', receptionistActor, '127.0.0.1'),
+    ).rejects.toThrow(ForbiddenException);
   });
 });

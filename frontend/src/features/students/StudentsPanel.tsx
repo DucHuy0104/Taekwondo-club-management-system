@@ -1,7 +1,7 @@
 'use client';
 
 import { FormEvent, useCallback, useEffect, useState } from 'react';
-import { ApiError } from '@/shared/api/client';
+import { formatApiError } from '@/shared/api/client';
 import { formatDateVn } from '@/shared/utils/format';
 import {
   archiveStudent,
@@ -12,6 +12,7 @@ import {
   StudentCatalog,
   StudentItem,
   StudentStatus,
+  updateStudent,
 } from './api';
 import {
   calculateStudentAge,
@@ -36,6 +37,7 @@ export function StudentsPanel({ canManage }: StudentsPanelProps) {
   const [students, setStudents] = useState<StudentItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -52,33 +54,55 @@ export function StudentsPanel({ canManage }: StudentsPanelProps) {
   const [initialStatus, setInitialStatus] = useState<'pending' | 'trial' | 'active'>('active');
   const [guardianConsent, setGuardianConsent] = useState(false);
 
-  const loadData = useCallback(async () => {
+  const todayIso = new Date().toISOString().slice(0, 10);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(search.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  // Load catalog once so changing branch/belt dropdown never triggers list reload
+  useEffect(() => {
+    let active = true;
+    fetchStudentCatalog()
+      .then((catRes) => {
+        if (!active) return;
+        setCatalog(catRes);
+        if (catRes.branches[0]) {
+          setBranchId((prev) => prev || catRes.branches[0].id);
+        }
+        if (catRes.beltRanks[0]) {
+          setCurrentBeltId((prev) => prev || catRes.beltRanks[0].id);
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setError(formatApiError(err, 'Không thể tải danh mục chi nhánh và cấp đai.'));
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const loadStudents = useCallback(async () => {
     setLoading(true);
-    setError(null);
     try {
-      const [catRes, listRes] = await Promise.all([
-        fetchStudentCatalog(),
-        fetchStudents({ search: search.trim() || undefined, status: statusFilter || undefined }),
-      ]);
-      setCatalog(catRes);
+      const listRes = await fetchStudents({
+        search: debouncedSearch || undefined,
+        status: statusFilter || undefined,
+      });
       setStudents(listRes.items);
-      if (!branchId && catRes.branches[0]) {
-        setBranchId(catRes.branches[0].id);
-      }
-      if (!currentBeltId && catRes.beltRanks[0]) {
-        setCurrentBeltId(catRes.beltRanks[0].id);
-      }
     } catch (err) {
-      const apiErr = err as ApiError;
-      setError(apiErr?.message || 'Không thể tải danh sách võ sinh.');
+      setError(formatApiError(err, 'Không thể tải danh sách võ sinh.'));
     } finally {
       setLoading(false);
     }
-  }, [branchId, currentBeltId, search, statusFilter]);
+  }, [debouncedSearch, statusFilter]);
 
   useEffect(() => {
-    void loadData();
-  }, [loadData]);
+    void loadStudents();
+  }, [loadStudents]);
 
   const minAge = catalog?.settings.minIndependentStudentAge ?? 16;
   const computedAge = calculateStudentAge(dateOfBirth);
@@ -88,16 +112,28 @@ export function StudentsPanel({ canManage }: StudentsPanelProps) {
     e.preventDefault();
     setError(null);
     setSuccess(null);
-    setSubmitting(true);
 
+    const effectiveBranchId = branchId || catalog?.branches[0]?.id || '';
+    if (!effectiveBranchId) {
+      setError('Chưa tải được danh sách chi nhánh. Vui lòng tải lại trang.');
+      return;
+    }
+
+    const trimmedName = fullName.trim();
+    if (!trimmedName) {
+      setError('Vui lòng nhập họ tên võ sinh.');
+      return;
+    }
+
+    setSubmitting(true);
     try {
       await createStudent({
-        branchId,
-        fullName,
+        branchId: effectiveBranchId,
+        fullName: trimmedName,
         dateOfBirth,
         gender,
-        phone: phone || undefined,
-        healthNote: healthNote || undefined,
+        phone: phone.trim() || undefined,
+        healthNote: healthNote.trim() || undefined,
         currentBeltId: currentBeltId || undefined,
         guardianConsentConfirmed: guardianConsent,
         status: initialStatus,
@@ -109,12 +145,25 @@ export function StudentsPanel({ canManage }: StudentsPanelProps) {
       setHealthNote('');
       setGuardianConsent(false);
       setShowForm(false);
-      await loadData();
+      await loadStudents();
     } catch (err) {
-      const apiErr = err as ApiError;
-      setError(apiErr?.message || 'Tạo hồ sơ võ sinh thất bại.');
+      setError(formatApiError(err, 'Tạo hồ sơ võ sinh thất bại.'));
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function handleStatusChange(student: StudentItem, nextStatus: StudentStatus) {
+    setError(null);
+    setSuccess(null);
+    try {
+      await updateStudent(student.id, { status: nextStatus });
+      setSuccess(
+        `Đã chuyển trạng thái võ sinh "${student.fullName}" sang ${STATUS_LABELS[nextStatus]}.`,
+      );
+      await loadStudents();
+    } catch (err) {
+      setError(formatApiError(err, 'Không thể cập nhật trạng thái võ sinh.'));
     }
   }
 
@@ -131,10 +180,9 @@ export function StudentsPanel({ canManage }: StudentsPanelProps) {
     try {
       const res = await archiveStudent(student.id);
       setSuccess(res.message);
-      await loadData();
+      await loadStudents();
     } catch (err) {
-      const apiErr = err as ApiError;
-      setError(apiErr?.message || 'Không thể lưu trữ hồ sơ võ sinh.');
+      setError(formatApiError(err, 'Không thể lưu trữ hồ sơ võ sinh.'));
     }
   }
 
@@ -167,7 +215,10 @@ export function StudentsPanel({ canManage }: StudentsPanelProps) {
         {canManage && (
           <button
             type="button"
-            onClick={() => setShowForm((prev) => !prev)}
+            onClick={() => {
+              setError(null);
+              setShowForm((prev) => !prev);
+            }}
             className="min-h-[44px] rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800"
           >
             {showForm ? 'Đóng biểu mẫu' : '+ Thêm võ sinh'}
@@ -202,8 +253,10 @@ export function StudentsPanel({ canManage }: StudentsPanelProps) {
             <input
               id="st-fullname"
               required
+              maxLength={150}
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
+              placeholder="VD: Nguyễn Minh Anh"
               className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
             />
           </div>
@@ -216,6 +269,8 @@ export function StudentsPanel({ canManage }: StudentsPanelProps) {
               id="st-dob"
               type="date"
               required
+              min="1920-01-01"
+              max={todayIso}
               value={dateOfBirth}
               onChange={(e) => setDateOfBirth(e.target.value)}
               className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
@@ -288,8 +343,8 @@ export function StudentsPanel({ canManage }: StudentsPanelProps) {
               className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
             >
               <option value="active">Đang học (Kích hoạt ngay)</option>
-              <option value="trial">Tập thử (Trial)</option>
-              <option value="pending">Chờ duyệt (Pending)</option>
+              <option value="trial">Tập thử</option>
+              <option value="pending">Chờ duyệt</option>
             </select>
           </div>
 
@@ -340,7 +395,7 @@ export function StudentsPanel({ canManage }: StudentsPanelProps) {
           <div className="sm:col-span-2 flex justify-end gap-2">
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || !catalog}
               className="min-h-[44px] rounded-lg bg-blue-700 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-60"
             >
               {submitting ? 'Đang lưu...' : 'Lưu hồ sơ võ sinh'}
@@ -377,7 +432,7 @@ export function StudentsPanel({ canManage }: StudentsPanelProps) {
                     {st.fullName}
                     {st.consentGuardianAt && (
                       <span className="ml-2 rounded bg-emerald-100 px-1.5 py-0.5 text-[11px] font-medium text-emerald-800">
-                        Có Consent
+                        Đã xác nhận phụ huynh
                       </span>
                     )}
                   </td>
@@ -408,15 +463,44 @@ export function StudentsPanel({ canManage }: StudentsPanelProps) {
                   </td>
                   {canManage && (
                     <td className="py-2.5">
-                      {st.status !== 'archived' && (
-                        <button
-                          type="button"
-                          onClick={() => void handleArchive(st)}
-                          className="text-xs font-medium text-slate-600 hover:text-red-700 hover:underline"
-                        >
-                          Lưu trữ
-                        </button>
-                      )}
+                      <div className="flex flex-wrap gap-2">
+                        {(st.status === 'pending' || st.status === 'trial') && (
+                          <button
+                            type="button"
+                            onClick={() => void handleStatusChange(st, 'active')}
+                            className="text-xs font-medium text-blue-700 hover:underline"
+                          >
+                            Duyệt học
+                          </button>
+                        )}
+                        {st.status === 'active' && (
+                          <button
+                            type="button"
+                            onClick={() => void handleStatusChange(st, 'on_hold')}
+                            className="text-xs font-medium text-amber-700 hover:underline"
+                          >
+                            Bảo lưu
+                          </button>
+                        )}
+                        {st.status === 'on_hold' && (
+                          <button
+                            type="button"
+                            onClick={() => void handleStatusChange(st, 'active')}
+                            className="text-xs font-medium text-emerald-700 hover:underline"
+                          >
+                            Học lại
+                          </button>
+                        )}
+                        {st.status !== 'archived' && (
+                          <button
+                            type="button"
+                            onClick={() => void handleArchive(st)}
+                            className="text-xs font-medium text-slate-600 hover:text-red-700 hover:underline"
+                          >
+                            Lưu trữ
+                          </button>
+                        )}
+                      </div>
                     </td>
                   )}
                 </tr>

@@ -1,0 +1,3 @@
+# Public API Base URL (Browser)
+NEXT_PUBLIC_API_URL=http://localhost:4000/api/v1
+NEXT_PUBLIC_APP_NAME="Quản lý CLB Taekwondo"

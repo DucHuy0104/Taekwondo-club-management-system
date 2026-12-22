@@ -4,7 +4,7 @@ import { FormEvent, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import vi from '@/shared/i18n/vi.json';
-import { ApiError } from '@/shared/api/client';
+import { formatApiError } from '@/shared/api/client';
 import { login } from '@/features/auth/api';
 
 export default function LoginPage() {
@@ -23,8 +23,7 @@ export default function LoginPage() {
       await login(identifier, password);
       router.push('/dashboard');
     } catch (err) {
-      const apiErr = err as ApiError;
-      setErrorMessage(apiErr?.message || 'Đăng nhập thất bại. Vui lòng thử lại.');
+      setErrorMessage(formatApiError(err, 'Đăng nhập thất bại. Vui lòng thử lại.'));
     } finally {
       setSubmitting(false);
     }

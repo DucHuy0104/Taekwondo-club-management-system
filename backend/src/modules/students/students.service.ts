@@ -123,11 +123,29 @@ export class StudentsService {
     actor: AuthenticatedUser,
     ipAddress?: string | null,
   ) {
+    this.assertCanManageBranch(dto.branchId, actor);
+
+    const branch = await this.prisma.branch.findUnique({
+      where: { id: dto.branchId },
+      select: { id: true, status: true },
+    });
+    if (!branch || branch.status !== 'active') {
+      throw new NotFoundException({
+        code: 'BRANCH_NOT_FOUND',
+        message: 'Chi nhánh không tồn tại hoặc đang ngừng hoạt động.',
+        details: [],
+      });
+    }
+
     const dob = new Date(dto.dateOfBirth);
-    if (Number.isNaN(dob.getTime()) || dob > new Date()) {
+    if (
+      Number.isNaN(dob.getTime()) ||
+      dob > new Date() ||
+      dob.getUTCFullYear() < 1920
+    ) {
       throw new BadRequestException({
         code: 'INVALID_DATE_OF_BIRTH',
-        message: 'Ngày sinh không hợp lệ.',
+        message: 'Ngày sinh không hợp lệ (phải từ năm 1920 đến hiện tại).',
         details: [],
       });
     }
@@ -219,6 +237,7 @@ export class StudentsService {
         details: [],
       });
     }
+    this.assertCanManageBranch(existing.branchId, actor);
 
     const nextConsentAt = dto.guardianConsentConfirmed
       ? existing.consentGuardianAt ?? new Date()
@@ -296,6 +315,7 @@ export class StudentsService {
         details: [],
       });
     }
+    this.assertCanManageBranch(existing.branchId, actor);
 
     const archived = await this.prisma.student.update({
       where: { id },
@@ -480,6 +500,19 @@ export class StudentsService {
       message: 'Bạn không có quyền xem hồ sơ võ sinh này.',
       details: [],
     });
+  }
+
+  private assertCanManageBranch(branchId: string, actor: AuthenticatedUser) {
+    if (actor.roles.includes(RoleCode.ADMIN) || actor.branchIds.length === 0) {
+      return;
+    }
+    if (!actor.branchIds.includes(branchId)) {
+      throw new ForbiddenException({
+        code: 'SCOPE_FORBIDDEN',
+        message: 'Bạn không có quyền thao tác với võ sinh ngoài chi nhánh phụ trách.',
+        details: [],
+      });
+    }
   }
 
   private generateStudentCode(): string {
