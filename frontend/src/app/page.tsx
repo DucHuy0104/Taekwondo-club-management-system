@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import vi from '@/shared/i18n/vi.json';
 import { API_BASE_URL } from '@/shared/api/client';
 
@@ -18,6 +19,20 @@ export default function HomePage() {
           {vi.app.title}
         </h1>
         <p className="max-w-2xl text-base text-slate-600">{vi.app.subtitle}</p>
+        <div className="flex flex-wrap gap-3 pt-2">
+          <Link
+            href="/login"
+            className="inline-flex min-h-[44px] items-center rounded-lg bg-blue-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-800"
+          >
+            {vi.app.loginCta}
+          </Link>
+          <Link
+            href="/dashboard"
+            className="inline-flex min-h-[44px] items-center rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            {vi.app.dashboardCta}
+          </Link>
+        </div>
       </div>
 
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
