@@ -1,0 +1,122 @@
+import * as fs from 'fs';
+import * as path from 'path';
+import { BillingCycle, PrismaClient, RecordStatus } from '@prisma/client';
+
+const prisma = new PrismaClient();
+
+interface SeedCatalog {
+  branches: Array<{ code: string; name: string; address?: string; status: string }>;
+  roles: Array<{ code: string; name: string }>;
+  system_settings: Array<{
+    key: string;
+    value: string;
+    value_type: string;
+    description?: string;
+  }>;
+  belt_ranks: Array<{
+    code: string;
+    name: string;
+    sort_order: number;
+    color_hex: string;
+  }>;
+  tuition_plans_sample: Array<{
+    code: string;
+    name: string;
+    billing_cycle: string;
+    price_vnd: number;
+    is_active: boolean;
+  }>;
+}
+
+async function main() {
+  const catalogPath = path.resolve(__dirname, '../../data/seed-catalog.json');
+  const raw = fs.readFileSync(catalogPath, 'utf-8');
+  const catalog = JSON.parse(raw) as SeedCatalog;
+
+  let defaultBranchId: string | null = null;
+  for (const branch of catalog.branches) {
+    const saved = await prisma.branch.upsert({
+      where: { code: branch.code },
+      update: { name: branch.name, address: branch.address },
+      create: {
+        code: branch.code,
+        name: branch.name,
+        address: branch.address,
+        status: branch.status === 'inactive' ? RecordStatus.inactive : RecordStatus.active,
+      },
+    });
+    if (!defaultBranchId) {
+      defaultBranchId = saved.id;
+    }
+  }
+
+  for (const role of catalog.roles) {
+    await prisma.role.upsert({
+      where: { code: role.code },
+      update: { name: role.name },
+      create: { code: role.code, name: role.name },
+    });
+  }
+
+  for (const setting of catalog.system_settings) {
+    const existing = await prisma.systemSetting.findFirst({
+      where: { branchId: null, key: setting.key },
+    });
+    if (!existing) {
+      await prisma.systemSetting.create({
+        data: {
+          branchId: null,
+          key: setting.key,
+          value: setting.value,
+          valueType: setting.value_type,
+          description: setting.description,
+        },
+      });
+    }
+  }
+
+  for (const belt of catalog.belt_ranks) {
+    await prisma.beltRank.upsert({
+      where: { code: belt.code },
+      update: { name: belt.name, sortOrder: belt.sort_order, colorHex: belt.color_hex },
+      create: {
+        code: belt.code,
+        name: belt.name,
+        sortOrder: belt.sort_order,
+        colorHex: belt.color_hex,
+      },
+    });
+  }
+
+  if (defaultBranchId) {
+    for (const plan of catalog.tuition_plans_sample) {
+      await prisma.tuitionPlan.upsert({
+        where: { code: plan.code },
+        update: {
+          name: plan.name,
+          priceVnd: BigInt(plan.price_vnd),
+          isActive: plan.is_active,
+        },
+        create: {
+          branchId: defaultBranchId,
+          code: plan.code,
+          name: plan.name,
+          billingCycle: plan.billing_cycle as BillingCycle,
+          priceVnd: BigInt(plan.price_vnd),
+          isActive: plan.is_active,
+        },
+      });
+    }
+  }
+
+  console.log('Seed catalog completed successfully.');
+}
+
+main()
+  .catch((error) => {
+    console.error('Seed failed:', error);
+    process.exit(1);
+  })
+  .finally(async () => {
+    await prisma.$disconnect();
+  });

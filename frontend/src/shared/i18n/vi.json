@@ -1,0 +1,25 @@
+{
+  "app": {
+    "title": "Hệ thống Quản lý CLB Võ thuật Taekwondo",
+    "subtitle": "Nền tảng vận hành toàn diện — Hồ sơ võ sinh, Lớp học, Điểm danh, Học phí & Cấp đai",
+    "phaseBadge": "Pha 1 — MVP (Sprint 0 Ready)"
+  },
+  "spaces": {
+    "backoffice": {
+      "title": "Quản trị & Học vụ",
+      "description": "Quản lý võ sinh, đa lớp học, phân công HLV, hóa đơn định kỳ và báo cáo doanh thu."
+    },
+    "instructor": {
+      "title": "Huấn luyện viên",
+      "description": "Điểm danh nhanh theo buổi trên tablet/mobile, ghi chú luyện tập và cảnh báo vắng."
+    },
+    "parent": {
+      "title": "Cổng Phụ huynh & Võ sinh",
+      "description": "Theo dõi lịch học, chuyên cần, học phí qua Tài khoản gia đình (Family Account)."
+    }
+  },
+  "status": {
+    "apiEndpointLabel": "Điểm kết nối API Backend",
+    "docsHint": "Tài liệu hợp đồng API (Swagger): /api/docs"
+  }
+}
