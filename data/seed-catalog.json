@@ -17,11 +17,8 @@
   "roles": [
     { "code": "ADMIN", "name": "Chủ CLB / Quản trị hệ thống" },
     { "code": "INSTRUCTOR", "name": "Huấn luyện viên" },
-    { "code": "RECEPTIONIST", "name": "Quản lý học vụ / Lễ tân" },
-    { "code": "ACCOUNTANT", "name": "Kế toán" },
     { "code": "PARENT", "name": "Phụ huynh" },
-    { "code": "STUDENT", "name": "Học sinh (>= 16 tuổi)" },
-    { "code": "EXAMINER", "name": "Ban giám khảo kỳ thi đai (Pha 2)" }
+    { "code": "STUDENT", "name": "Học sinh (>= 16 tuổi)" }
   ],
   "system_settings": [
     {

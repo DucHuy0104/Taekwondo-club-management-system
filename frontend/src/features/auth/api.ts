@@ -1,13 +1,6 @@
 import { apiFetch } from '@/shared/api/client';
 
-export type RoleCode =
-  | 'ADMIN'
-  | 'INSTRUCTOR'
-  | 'RECEPTIONIST'
-  | 'ACCOUNTANT'
-  | 'PARENT'
-  | 'STUDENT'
-  | 'EXAMINER';
+export type RoleCode = 'ADMIN' | 'INSTRUCTOR' | 'PARENT' | 'STUDENT';
 
 export interface AuthUser {
   userId?: string;

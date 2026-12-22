@@ -132,17 +132,17 @@ describe('UsersService (FR-02, BR-06)', () => {
   it('updates user status & roles in transaction and writes before/after audit log', async () => {
     prisma.user.findUnique.mockResolvedValue({
       id: 'user-2',
-      fullName: 'Lễ tân A',
+      fullName: 'Phụ huynh A',
       status: UserStatus.active,
-      userRoles: [{ role: { code: RoleCode.RECEPTIONIST } }],
+      userRoles: [{ role: { code: RoleCode.PARENT } }],
     });
     prisma.role.findMany.mockResolvedValue([
-      { id: 'role-acc', code: RoleCode.ACCOUNTANT },
+      { id: 'role-inst', code: RoleCode.INSTRUCTOR },
     ]);
     prisma.user.update.mockResolvedValue({
       id: 'user-2',
-      fullName: 'Lễ tân A',
-      email: 'letan@taekwondo.local',
+      fullName: 'Phụ huynh A',
+      email: 'parent@taekwondo.local',
       phone: null,
       status: UserStatus.locked,
       updatedAt: new Date(),
@@ -150,7 +150,7 @@ describe('UsersService (FR-02, BR-06)', () => {
 
     const updated = await service.update(
       'user-2',
-      { status: UserStatus.locked, roles: [RoleCode.ACCOUNTANT] },
+      { status: UserStatus.locked, roles: [RoleCode.INSTRUCTOR] },
       adminActor,
       '127.0.0.1',
     );
@@ -164,11 +164,11 @@ describe('UsersService (FR-02, BR-06)', () => {
         action: 'USER_UPDATED',
         beforeData: expect.objectContaining({
           status: UserStatus.active,
-          roles: [RoleCode.RECEPTIONIST],
+          roles: [RoleCode.PARENT],
         }),
         afterData: expect.objectContaining({
           status: UserStatus.locked,
-          roles: [RoleCode.ACCOUNTANT],
+          roles: [RoleCode.INSTRUCTOR],
         }),
       }),
     );

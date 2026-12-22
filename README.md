@@ -2,11 +2,33 @@
 
 Hệ thống phần mềm quản lý toàn diện giúp tự động hóa các nghiệp vụ vận hành hằng ngày của Câu lạc bộ Taekwondo — từ quản lý hồ sơ võ sinh, phân lớp, điểm danh, thu học phí định kỳ đến theo dõi tiến độ kỹ thuật, tổ chức thi lên đai, giao tiếp đa kênh với phụ huynh và báo cáo quản trị.
 
-> **Trạng thái dự án:** Đã hoàn thiện đặc tả Pha 1 (`Vision & Scope`, `SRS`, `Use Case`, `ERD`, `ADR`), dựng khung `Backend (NestJS + Prisma)` + `Frontend (Next.js + Tailwind)` + `Docker Compose` + `GitHub Actions CI`, và triển khai xong **Lát cắt #1 (`Auth + RBAC + Audit Log`)**.
+> **Trạng thái dự án:** Đã hoàn thiện đặc tả Pha 1 (`Vision & Scope`, `SRS`, `Use Case`, `ERD`, `ADR`, cập nhật `CR-01`), dựng khung `Backend (NestJS + Prisma)` + `Frontend (Next.js + Tailwind)` + `Docker Compose` + `GitHub Actions CI`, và triển khai xong **Lát cắt #1–#4 (`Auth/RBAC/Audit`, `Hồ sơ Võ sinh`, `Lớp học & Lịch học`, `Học phí & Kế toán khoản thu tháng`)**.
 
 ### Cấu trúc thư mục chính
-- **Mã nguồn & Dữ liệu:** `backend/` (NestJS + Prisma + PostgreSQL + Redis) · `frontend/` (Next.js + Tailwind + i18n) · `data/seed-catalog.json` · `docker-compose.yml`
-- **Tài liệu nội bộ (`docs/`, `work-logs/`):** Lưu giữ nội bộ ở máy local (không đẩy lên GitHub).
+```text
+├── backend/                     # NestJS + Prisma + PostgreSQL + Redis
+│   ├── prisma/                  # schema.prisma, migrations/, seed.ts
+│   ├── src/
+│   │   ├── common/              # Exception filter, BigInt serializer
+│   │   ├── modules/
+│   │   │   ├── audit/           # Nhật ký hệ thống (append-only)
+│   │   │   ├── billing/         # Gói học, hóa đơn & kế toán khoản thu tháng
+│   │   │   ├── classes/         # Lớp học, lịch tuần, ca học, HLV, waiting list
+│   │   │   ├── health/          # Healthcheck (/api/v1/health)
+│   │   │   ├── identity-access/ # JWT Auth, 4 vai trò RBAC, quản lý user
+│   │   │   └── students/        # Hồ sơ võ sinh, consent trẻ em, soft-delete
+│   │   └── prisma/              # PrismaService
+│   └── test/                    # Integration & RBAC E2E tests (Supertest)
+├── frontend/                    # Next.js 15 + React + Tailwind + i18n
+│   └── src/
+│       ├── app/                 # /, /login, /dashboard
+│       ├── features/            # auth/, billing/, classes/, overview/, students/
+│       └── shared/              # api/, i18n/vi.json, utils/
+├── data/                        # seed-catalog.json (danh mục chuẩn không PII)
+├── docker-compose.yml           # PostgreSQL + Redis + Backend + Frontend (healthcheck)
+├── docs/                        # Tài liệu nội bộ (SRS, UseCase, ERD, ADR — local)
+└── work-logs/                   # Nhật ký công việc (local)
+```
 
 ### Khởi chạy nhanh ở Local
 ```bash
@@ -23,17 +45,14 @@ cd frontend && npm run dev
 
 ## 1. Vai trò người dùng & Phân quyền (`RBAC`)
 
-Hệ thống hỗ trợ phân quyền cấp chi tiết theo module và phạm vi lớp học phụ trách:
+Hệ thống áp dụng mô hình **4 vai trò cốt lõi** gọn nhẹ (`CR-01`), hỗ trợ phân quyền chi tiết theo module và phạm vi lớp học phụ trách:
 
 | Vai trò                                               | Phạm vi & trách nhiệm chính                                                                                                                                                                                                                  |
 | :----------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Chủ CLB / Quản lý hệ thống (`Admin`)**  | Toàn quyền thêm/sửa/xóa dữ liệu, cấu hình hệ thống, phân quyền chi tiết, duyệt tài khoản HLV/học viên và xem toàn bộ báo cáo.                                                                                            |
+| **Chủ CLB / Quản trị hệ thống (`Admin`)**  | Toàn quyền trên toàn hệ thống: cấu hình, phân quyền, **trực tiếp tiếp nhận & duyệt đăng ký học viên**, quản lý lớp học/HLV và **tích hợp nghiệp vụ kế toán** (gói học, hóa đơn, thu tiền mặt/chuyển khoản, tổng hợp khoản thu & công nợ tháng, `Audit Log`). |
 | **Huấn luyện viên (`Instructor`)**          | Quản lý danh sách học sinh thuộc lớp được phân công, điểm danh, ghi chú luyện tập, nhập kết quả thi lên đai, nhận thông báo CLB và trao đổi với học viên/phụ huynh.                                               |
-| **Quản lý học vụ / Lễ tân**                | Tiếp nhận và duyệt đăng ký học viên, xếp lớp, hỗ trợ thu học phí tại quầy, xem báo cáo doanh thu sơ bộ *(chỉ truy cập module học viên, lớp học, tài chính; không sửa hồ sơ HLV)*.                             |
-| **Kế toán**                                    | Theo dõi công nợ, tạo/gửi hóa đơn và biên nhận, xem báo cáo thu chi – doanh thu *(không chỉnh sửa hồ sơ cá nhân học sinh)*.                                                                                              |
 | **Phụ huynh (`Parents`)**                     | Đăng nhập cổng riêng xem lịch học của con, tiến độ luyện tập/cấp đai, lịch sử thanh toán và nhận thông báo; hỗ trợ **tài khoản gia đình (`Family Account`)** để quản lý nhiều con và thanh toán gộp. |
-| **Học sinh**                                    | Học sinh trên 16 tuổi có tài khoản riêng xem lớp đã đăng ký, lịch thi đai, thanh toán học phí và tải tài liệu luyện tập; học sinh vị thành niên dùng tài khoản phụ huynh kèm phân quyền hạn chế.            |
-| **Ban giám khảo kỳ thi đai** *(nếu cần)* | Chỉ xem danh sách thí sinh và cập nhật kết quả thi đai.                                                                                                                                                                                 |
+| **Học sinh (`>= 16` tuổi)**                  | Có tài khoản riêng xem lớp đã đăng ký, lịch thi đai, thanh toán học phí và tải tài liệu luyện tập; học sinh dưới 16 tuổi sử dụng thông qua tài khoản phụ huynh kèm xác nhận đồng ý (`BR-04`).            |
 
 ---
 

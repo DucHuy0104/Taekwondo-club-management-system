@@ -121,7 +121,7 @@ async function main() {
         const passwordHash = await bcrypt.hash('Admin@123456', 12);
         await prisma.user.create({
           data: {
-            fullName: 'Quản trị viên CLB (Dev)',
+            fullName: 'Chủ CLB / Admin (Dev)',
             email: devAdminEmail,
             phone: '0900000001',
             passwordHash,

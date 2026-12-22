@@ -1,11 +1,8 @@
 export enum RoleCode {
   ADMIN = 'ADMIN',
   INSTRUCTOR = 'INSTRUCTOR',
-  RECEPTIONIST = 'RECEPTIONIST',
-  ACCOUNTANT = 'ACCOUNTANT',
   PARENT = 'PARENT',
   STUDENT = 'STUDENT',
-  EXAMINER = 'EXAMINER',
 }
 
 export interface AuthenticatedUser {

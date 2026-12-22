@@ -46,7 +46,7 @@ describe('RolesGuard (RBAC - BR-07, BR-08)', () => {
   it('throws 403 INSUFFICIENT_PERMISSION when user lacks required role', () => {
     jest.spyOn(reflector, 'getAllAndOverride').mockReturnValue([RoleCode.ADMIN]);
     expect(() =>
-      guard.canActivate(createMockContext([RoleCode.ACCOUNTANT])),
+      guard.canActivate(createMockContext([RoleCode.INSTRUCTOR])),
     ).toThrow(ForbiddenException);
   });
 });
