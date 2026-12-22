@@ -28,12 +28,21 @@ describe('StudentsService (UC-02, BR-04, BR-05, TC-01, TC-09, TC-11)', () => {
   };
   let auditService: { log: jest.Mock };
 
-  const receptionistActor: AuthenticatedUser = {
-    userId: 'rec-1',
-    email: 'letan@taekwondo.local',
+  const adminActor: AuthenticatedUser = {
+    userId: 'admin-1',
+    email: 'admin@taekwondo.local',
     phone: null,
-    fullName: 'Lễ tân',
-    roles: [RoleCode.RECEPTIONIST],
+    fullName: 'Chủ CLB (Admin)',
+    roles: [RoleCode.ADMIN],
+    branchIds: ['branch-1'],
+  };
+
+  const instructorActor: AuthenticatedUser = {
+    userId: 'inst-1',
+    email: 'hlv@taekwondo.local',
+    phone: null,
+    fullName: 'Huấn luyện viên 1',
+    roles: [RoleCode.INSTRUCTOR],
     branchIds: ['branch-1'],
   };
 
@@ -98,7 +107,7 @@ describe('StudentsService (UC-02, BR-04, BR-05, TC-01, TC-09, TC-11)', () => {
           status: StudentStatus.active,
           guardianConsentConfirmed: false,
         },
-        receptionistActor,
+        adminActor,
       ),
     ).rejects.toThrow(UnprocessableEntityException);
 
@@ -129,7 +138,7 @@ describe('StudentsService (UC-02, BR-04, BR-05, TC-01, TC-09, TC-11)', () => {
         gender: Gender.male,
         status: StudentStatus.active,
       },
-      receptionistActor,
+      adminActor,
       '127.0.0.1',
     );
 
@@ -177,7 +186,7 @@ describe('StudentsService (UC-02, BR-04, BR-05, TC-01, TC-09, TC-11)', () => {
       status: StudentStatus.archived,
     });
 
-    const res = await service.archive('st-1', receptionistActor, '127.0.0.1');
+    const res = await service.archive('st-1', adminActor, '127.0.0.1');
 
     expect(res.status).toBe(StudentStatus.archived);
     expect(auditService.log).toHaveBeenCalledWith(
@@ -189,16 +198,18 @@ describe('StudentsService (UC-02, BR-04, BR-05, TC-01, TC-09, TC-11)', () => {
     );
   });
 
-  it('BR-12: blocks Receptionist from archiving student in another branch (403 SCOPE_FORBIDDEN)', async () => {
+  it('BR-07: blocks Instructor from viewing student not enrolled in assigned class (403 SCOPE_FORBIDDEN)', async () => {
     prisma.student.findUnique.mockResolvedValue({
-      id: 'st-other-branch',
-      branchId: 'branch-2',
-      studentCode: 'VS-20261222-0002',
-      status: StudentStatus.active,
+      id: 'st-other-class',
+      branchId: 'branch-1',
+      userId: null,
+      dateOfBirth: new Date('2014-01-01'),
+      familyAccount: null,
     });
+    prisma.enrollment.findFirst.mockResolvedValue(null);
 
     await expect(
-      service.archive('st-other-branch', receptionistActor, '127.0.0.1'),
+      service.findOne('st-other-class', instructorActor),
     ).rejects.toThrow(ForbiddenException);
   });
 });

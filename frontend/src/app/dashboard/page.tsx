@@ -16,17 +16,22 @@ import {
 } from '@/features/auth/api';
 import { StudentsPanel } from '@/features/students/StudentsPanel';
 import { ClassesPanel } from '@/features/classes/ClassesPanel';
+import { BillingPanel } from '@/features/billing/BillingPanel';
+import { OverviewPanel } from '@/features/overview/OverviewPanel';
 
-type TabKey = 'overview' | 'students' | 'classes' | 'users' | 'audit';
+type TabKey =
+  | 'overview'
+  | 'students'
+  | 'classes'
+  | 'billing'
+  | 'users'
+  | 'audit';
 
 const ROLE_LABELS: Record<string, string> = {
-  ADMIN: 'Quản trị viên',
+  ADMIN: 'Chủ CLB (Admin)',
   INSTRUCTOR: 'Huấn luyện viên',
-  RECEPTIONIST: 'Lễ tân / Học vụ',
-  ACCOUNTANT: 'Kế toán',
   PARENT: 'Phụ huynh',
   STUDENT: 'Học sinh',
-  EXAMINER: 'Ban giám khảo',
 };
 
 const USER_STATUS_LABELS: Record<string, string> = {
@@ -46,14 +51,9 @@ export default function DashboardPage() {
   const [tabLoading, setTabLoading] = useState(false);
 
   const isAdmin = user?.roles.includes('ADMIN') ?? false;
-  const canManageStudents =
-    (user?.roles.includes('ADMIN') || user?.roles.includes('RECEPTIONIST')) ??
-    false;
+  const canManageClub = isAdmin;
   const canViewClasses =
-    (user?.roles.includes('ADMIN') ||
-      user?.roles.includes('RECEPTIONIST') ||
-      user?.roles.includes('INSTRUCTOR') ||
-      user?.roles.includes('ACCOUNTANT')) ??
+    (user?.roles.includes('ADMIN') || user?.roles.includes('INSTRUCTOR')) ??
     false;
 
   useEffect(() => {
@@ -180,6 +180,17 @@ export default function DashboardPage() {
           <>
             <button
               type="button"
+              onClick={() => setActiveTab('billing')}
+              className={`min-h-[44px] rounded-lg px-4 py-2 text-sm font-medium ${
+                activeTab === 'billing'
+                  ? 'bg-blue-700 text-white'
+                  : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              {vi.dashboard.tabBilling}
+            </button>
+            <button
+              type="button"
               onClick={() => setActiveTab('users')}
               className={`min-h-[44px] rounded-lg px-4 py-2 text-sm font-medium ${
                 activeTab === 'users'
@@ -215,37 +226,23 @@ export default function DashboardPage() {
 
       <section className="mt-6 rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
         {activeTab === 'overview' && (
-          <div className="grid gap-4 sm:grid-cols-3">
-            <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-              <p className="text-xs font-medium text-slate-500">Email</p>
-              <p className="mt-1 text-sm font-semibold text-slate-900">
-                {user.email || '—'}
-              </p>
-            </div>
-            <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-              <p className="text-xs font-medium text-slate-500">Số điện thoại</p>
-              <p className="mt-1 text-sm font-semibold text-slate-900">
-                {user.phone || '—'}
-              </p>
-            </div>
-            <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-              <p className="text-xs font-medium text-slate-500">
-                Số chi nhánh phân quyền
-              </p>
-              <p className="mt-1 text-sm font-semibold text-slate-900">
-                {user.branchIds.length}
-              </p>
-            </div>
-          </div>
+          <OverviewPanel
+            user={user}
+            isAdmin={isAdmin}
+            canViewClasses={canViewClasses}
+            onNavigateTab={(tab) => setActiveTab(tab)}
+          />
         )}
 
         {activeTab === 'students' && (
-          <StudentsPanel canManage={canManageStudents} />
+          <StudentsPanel canManage={canManageClub} />
         )}
 
         {activeTab === 'classes' && (
-          <ClassesPanel canManage={canManageStudents} />
+          <ClassesPanel canManage={canManageClub} />
         )}
+
+        {activeTab === 'billing' && isAdmin && <BillingPanel />}
 
         {activeTab === 'users' && (
           <div>

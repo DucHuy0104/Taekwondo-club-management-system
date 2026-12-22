@@ -373,30 +373,9 @@ export class StudentsService {
       ];
     }
 
-    const isClubStaff =
-      actor.roles.includes(RoleCode.ADMIN) ||
-      actor.roles.includes(RoleCode.RECEPTIONIST) ||
-      actor.roles.includes(RoleCode.ACCOUNTANT);
-
-    if (isClubStaff) {
+    if (actor.roles.includes(RoleCode.ADMIN)) {
       if (query.branchId) {
-        if (
-          !actor.roles.includes(RoleCode.ADMIN) &&
-          actor.branchIds.length > 0 &&
-          !actor.branchIds.includes(query.branchId)
-        ) {
-          throw new ForbiddenException({
-            code: 'SCOPE_FORBIDDEN',
-            message: 'Bạn không có quyền truy cập chi nhánh này.',
-            details: [],
-          });
-        }
         where.branchId = query.branchId;
-      } else if (
-        !actor.roles.includes(RoleCode.ADMIN) &&
-        actor.branchIds.length > 0
-      ) {
-        where.branchId = { in: actor.branchIds };
       }
       return where;
     }
@@ -445,23 +424,6 @@ export class StudentsService {
   ) {
     if (actor.roles.includes(RoleCode.ADMIN)) {
       return;
-    }
-
-    if (
-      actor.roles.includes(RoleCode.RECEPTIONIST) ||
-      actor.roles.includes(RoleCode.ACCOUNTANT)
-    ) {
-      if (
-        actor.branchIds.length === 0 ||
-        actor.branchIds.includes(student.branchId)
-      ) {
-        return;
-      }
-      throw new ForbiddenException({
-        code: 'SCOPE_FORBIDDEN',
-        message: 'Bạn không có quyền xem võ sinh ngoài chi nhánh phụ trách.',
-        details: [],
-      });
     }
 
     if (

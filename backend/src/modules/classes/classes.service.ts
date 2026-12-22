@@ -409,8 +409,7 @@ export class ClassesService {
 
     if (
       actor.roles.includes(RoleCode.INSTRUCTOR) &&
-      !actor.roles.includes(RoleCode.ADMIN) &&
-      !actor.roles.includes(RoleCode.RECEPTIONIST)
+      !actor.roles.includes(RoleCode.ADMIN)
     ) {
       const assigned = cls.schedules.some(
         (s) => s.instructor.userId === actor.userId,
@@ -846,8 +845,7 @@ export class ClassesService {
   async listSessions(classId: string, actor: AuthenticatedUser) {
     if (
       actor.roles.includes(RoleCode.INSTRUCTOR) &&
-      !actor.roles.includes(RoleCode.ADMIN) &&
-      !actor.roles.includes(RoleCode.RECEPTIONIST)
+      !actor.roles.includes(RoleCode.ADMIN)
     ) {
       const assigned = await this.prisma.classSchedule.findFirst({
         where: { classId, instructor: { userId: actor.userId } },

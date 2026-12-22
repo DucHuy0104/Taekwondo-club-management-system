@@ -35,6 +35,15 @@ const STUDENT_STATUS_LABELS: Record<string, string> = {
   archived: 'Đã lưu trữ',
 };
 
+const CLASS_COLOR_PRESETS = [
+  { hex: '#2563EB', label: 'Xanh dương' },
+  { hex: '#16A34A', label: 'Xanh lá' },
+  { hex: '#EA580C', label: 'Cam' },
+  { hex: '#DC2626', label: 'Đỏ' },
+  { hex: '#7C3AED', label: 'Tím' },
+  { hex: '#0891B2', label: 'Xanh ngọc' },
+] as const;
+
 interface ClassesPanelProps {
   canManage: boolean;
 }
@@ -363,33 +372,83 @@ export function ClassesPanel({ canManage }: ClassesPanelProps) {
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label htmlFor="cls-cap" className="block text-sm font-medium text-slate-700">
-                  Sức chứa tối đa *
-                </label>
-                <input
-                  id="cls-cap"
-                  type="number"
-                  min={1}
-                  max={500}
-                  required
-                  value={maxCapacity}
-                  onChange={(e) => setMaxCapacity(e.target.value)}
-                  className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-                />
+            <div>
+              <label htmlFor="cls-cap" className="block text-sm font-medium text-slate-700">
+                Sức chứa tối đa *
+              </label>
+              <input
+                id="cls-cap"
+                type="number"
+                min={1}
+                max={500}
+                required
+                value={maxCapacity}
+                onChange={(e) => setMaxCapacity(e.target.value)}
+                className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="block text-sm font-medium text-slate-700">
+                  Màu nhận diện lớp trên lịch
+                </span>
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-xs font-medium text-slate-700">
+                  <span
+                    className="h-2.5 w-2.5 rounded-full"
+                    style={{ backgroundColor: colorHex }}
+                    aria-hidden="true"
+                  />
+                  {CLASS_COLOR_PRESETS.find(
+                    (c) => c.hex.toLowerCase() === colorHex.toLowerCase(),
+                  )?.label ?? colorHex.toUpperCase()}
+                </span>
               </div>
-              <div>
-                <label htmlFor="cls-color" className="block text-sm font-medium text-slate-700">
-                  Màu lịch
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                {CLASS_COLOR_PRESETS.map((preset) => {
+                  const isSelected =
+                    preset.hex.toLowerCase() === colorHex.toLowerCase();
+                  return (
+                    <button
+                      key={preset.hex}
+                      type="button"
+                      onClick={() => setColorHex(preset.hex)}
+                      aria-label={`Chọn màu ${preset.label}`}
+                      aria-pressed={isSelected}
+                      title={preset.label}
+                      className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                        isSelected
+                          ? 'border-slate-900 bg-white text-slate-900 ring-2 ring-slate-900/15'
+                          : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span
+                        className="h-4 w-4 rounded-full border border-black/10"
+                        style={{ backgroundColor: preset.hex }}
+                        aria-hidden="true"
+                      />
+                      <span>{preset.label}</span>
+                    </button>
+                  );
+                })}
+                <label
+                  htmlFor="cls-color"
+                  className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-lg border border-dashed border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:border-slate-400 hover:bg-slate-50"
+                >
+                  <span
+                    className="h-4 w-4 rounded-full border border-slate-300"
+                    style={{ backgroundColor: colorHex }}
+                    aria-hidden="true"
+                  />
+                  <span>Màu khác</span>
+                  <input
+                    id="cls-color"
+                    type="color"
+                    value={colorHex}
+                    onChange={(e) => setColorHex(e.target.value)}
+                    className="sr-only"
+                  />
                 </label>
-                <input
-                  id="cls-color"
-                  type="color"
-                  value={colorHex}
-                  onChange={(e) => setColorHex(e.target.value)}
-                  className="mt-1 h-[38px] w-full rounded-lg border border-slate-300 bg-white p-1"
-                />
               </div>
             </div>
           </div>

@@ -42,7 +42,7 @@ export class ClassesController {
   constructor(private readonly classesService: ClassesService) {}
 
   @Get('instructors')
-  @Roles(RoleCode.ADMIN, RoleCode.RECEPTIONIST, RoleCode.INSTRUCTOR)
+  @Roles(RoleCode.ADMIN, RoleCode.INSTRUCTOR)
   @ApiOperation({ summary: 'Danh sách Huấn luyện viên đang hoạt động (FR-09)' })
   listInstructors(@Query('branchId') branchId?: string) {
     return this.classesService.listInstructors(branchId);
@@ -62,12 +62,7 @@ export class ClassesController {
   }
 
   @Get()
-  @Roles(
-    RoleCode.ADMIN,
-    RoleCode.RECEPTIONIST,
-    RoleCode.INSTRUCTOR,
-    RoleCode.ACCOUNTANT,
-  )
+  @Roles(RoleCode.ADMIN, RoleCode.INSTRUCTOR)
   @ApiOperation({ summary: 'Danh sách lớp học theo chi nhánh & phạm vi (FR-10)' })
   @ApiQuery({ name: 'branchId', required: false })
   @ApiQuery({ name: 'status', required: false, enum: ClassStatus })
@@ -82,7 +77,7 @@ export class ClassesController {
   }
 
   @Post()
-  @Roles(RoleCode.ADMIN, RoleCode.RECEPTIONIST)
+  @Roles(RoleCode.ADMIN)
   @ApiOperation({
     summary: 'Tạo lớp học mới (không giới hạn số lượng lớp) kèm lịch tuần (FR-10)',
   })
@@ -95,7 +90,7 @@ export class ClassesController {
   }
 
   @Patch(':id')
-  @Roles(RoleCode.ADMIN, RoleCode.RECEPTIONIST)
+  @Roles(RoleCode.ADMIN)
   @ApiOperation({ summary: 'Cập nhật thông tin lớp học' })
   updateClass(
     @Param('id', ParseUUIDPipe) id: string,
@@ -107,7 +102,7 @@ export class ClassesController {
   }
 
   @Get(':id/roster')
-  @Roles(RoleCode.ADMIN, RoleCode.RECEPTIONIST, RoleCode.INSTRUCTOR)
+  @Roles(RoleCode.ADMIN, RoleCode.INSTRUCTOR)
   @ApiOperation({ summary: 'Xem danh sách võ sinh đang học và danh sách chờ của lớp' })
   getRoster(
     @Param('id', ParseUUIDPipe) id: string,
@@ -118,7 +113,7 @@ export class ClassesController {
 
   @Post(':id/enroll')
   @HttpCode(HttpStatus.OK)
-  @Roles(RoleCode.ADMIN, RoleCode.RECEPTIONIST)
+  @Roles(RoleCode.ADMIN)
   @ApiOperation({
     summary: 'Ghi danh võ sinh vào lớp (tự động vào Waiting List nếu đủ sĩ số - BR-09)',
   })
@@ -133,7 +128,7 @@ export class ClassesController {
 
   @Post('transfer')
   @HttpCode(HttpStatus.OK)
-  @Roles(RoleCode.ADMIN, RoleCode.RECEPTIONIST)
+  @Roles(RoleCode.ADMIN)
   @ApiOperation({
     summary: 'Chuyển lớp võ sinh và ghi lịch sử bất biến class_transfer_history (BR-06)',
   })
@@ -147,7 +142,7 @@ export class ClassesController {
 
   @Post(':id/waiting-list/:entryId/promote')
   @HttpCode(HttpStatus.OK)
-  @Roles(RoleCode.ADMIN, RoleCode.RECEPTIONIST)
+  @Roles(RoleCode.ADMIN)
   @ApiOperation({
     summary: 'Đưa võ sinh từ Danh sách chờ vào lớp khi có suất trống',
   })
@@ -161,7 +156,7 @@ export class ClassesController {
   }
 
   @Get(':id/sessions')
-  @Roles(RoleCode.ADMIN, RoleCode.RECEPTIONIST, RoleCode.INSTRUCTOR)
+  @Roles(RoleCode.ADMIN, RoleCode.INSTRUCTOR)
   @ApiOperation({ summary: 'Danh sách buổi học (Sessions) của lớp' })
   listSessions(
     @Param('id', ParseUUIDPipe) id: string,
@@ -172,7 +167,7 @@ export class ClassesController {
 
   @Post(':id/sessions/generate')
   @HttpCode(HttpStatus.OK)
-  @Roles(RoleCode.ADMIN, RoleCode.RECEPTIONIST)
+  @Roles(RoleCode.ADMIN)
   @ApiOperation({ summary: 'Sinh các buổi học theo lịch tuần của lớp (FR-11)' })
   generateSessions(
     @Param('id', ParseUUIDPipe) id: string,
@@ -184,7 +179,7 @@ export class ClassesController {
   }
 
   @Patch('sessions/:sessionId')
-  @Roles(RoleCode.ADMIN, RoleCode.RECEPTIONIST)
+  @Roles(RoleCode.ADMIN)
   @ApiOperation({ summary: 'Đổi HLV dạy thay hoặc hủy buổi học do CLB (FR-11)' })
   updateSession(
     @Param('sessionId', ParseUUIDPipe) sessionId: string,
