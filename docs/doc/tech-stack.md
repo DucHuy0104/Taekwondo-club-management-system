@@ -11,7 +11,7 @@
 
 - **Kiến trúc đề xuất:** **Modular Monolith** (tất cả các module nghiệp vụ đóng gói trong một backend duy nhất).
   - **Lý do:** Ít thành phần vận hành (*moving parts*), dễ phát triển, dễ triển khai, tiết kiệm chi phí hạ tầng ban đầu so với microservices, đồng thời vẫn phân tách ranh giới module rõ ràng (học viên, lớp học, điểm danh, thu học phí, đai/thi đai…) để có thể tách thành microservice khi quy mô tăng lớn.
-- **Chiến lược phiên bản (LTS):** Ưu tiên các phiên bản ổn định lâu dài như `Node.js 18+`, `NestJS 10.x`, `Next.js 16+`, `Prisma 6.x`.
+- **Chiến lược phiên bản (LTS):** Ưu tiên các phiên bản ổn định lâu dài như `Node.js 22 LTS`, `NestJS 10.x`, `Next.js 15.x`, `Prisma 6.x`.
 
 ---
 
@@ -19,7 +19,7 @@
 
 | Lớp công nghệ | Công nghệ đề xuất | Vai trò chính |
 | :--- | :--- | :--- |
-| **Frontend (Web)** | Next.js (`16.x`) + React + TypeScript | Web app Responsive/PWA, SSR/SSG, tối ưu SEO & hiệu năng |
+| **Frontend (Web)** | Next.js (`15.x`) + React + TypeScript | Web app Responsive/PWA, SSR/SSG, tối ưu SEO & hiệu năng |
 | **UI Framework** | Tailwind CSS + shadcn/ui (Radix UI) | Xây dựng giao diện nhanh, đồng bộ cho admin/dashboard |
 | **State Management** | React Query / Zustand / React Context | Quản lý dữ liệu server-state và trạng thái giao diện |
 | **Mobile (Giai đoạn 2)** | React Native + Expo | Ứng dụng Android/iOS cho phụ huynh và huấn luyện viên |
@@ -158,6 +158,6 @@ flowchart TB
 
 ## 7. Rủi ro kỹ thuật & Biện pháp kiểm soát
 
-- **Quản lý nhiều phiên bản công nghệ:** Cố định phiên bản LTS (`Node 18+`, `NestJS 10.x`, `Next.js 16+`, `Prisma 6.x`) và đồng bộ môi trường bằng Docker.
+- **Quản lý nhiều phiên bản công nghệ:** Cố định phiên bản LTS (`Node.js 22 LTS`, `NestJS 10.x`, `Next.js 15.x`, `Prisma 6.x`) và đồng bộ môi trường bằng Docker.
 - **Bảo mật dữ liệu cá nhân & hồ sơ trẻ em:** Áp dụng HTTPS, mã hóa mật khẩu, RBAC chặt chẽ, Audit Log và phân quyền truy cập tệp lưu trữ trên S3/Cloudinary.
 - **Phụ thuộc bên thứ ba (VNPay, MoMo, Zalo OA) & phí giao dịch:** Thiết kế lớp tích hợp dạng adapter tách biệt, xác minh chữ ký webhook chặt chẽ và có cơ chế đối soát giao dịch.
