@@ -332,6 +332,19 @@ export class ClassesService {
       });
     }
 
+    if (dto.maxCapacity !== undefined) {
+      const activeCount = await this.prisma.enrollment.count({
+        where: { classId: id, status: EnrollmentStatus.active },
+      });
+      if (dto.maxCapacity < activeCount) {
+        throw new BadRequestException({
+          code: 'CAPACITY_BELOW_ENROLLED',
+          message: `Sức chứa tối đa (${dto.maxCapacity}) không được nhỏ hơn sĩ số đang học hiện tại (${activeCount}).`,
+          details: [],
+        });
+      }
+    }
+
     const updated = await this.prisma.trainingClass.update({
       where: { id },
       data: {
@@ -474,10 +487,32 @@ export class ClassesService {
         details: [],
       });
     }
+    if (cls.status === ClassStatus.paused || cls.status === ClassStatus.closed) {
+      throw new BadRequestException({
+        code: 'CLASS_NOT_ACCEPTING_ENROLLMENT',
+        message: 'Lớp học đang tạm ngưng hoặc đã đóng, không thể ghi danh thêm.',
+        details: [],
+      });
+    }
     if (!student || student.status === 'archived') {
       throw new NotFoundException({
         code: 'STUDENT_NOT_FOUND',
         message: 'Không tìm thấy hồ sơ võ sinh hợp lệ.',
+        details: [],
+      });
+    }
+    if (student.status === 'pending' || student.status === 'locked') {
+      throw new BadRequestException({
+        code: 'STUDENT_NOT_ELIGIBLE_FOR_ENROLLMENT',
+        message:
+          'Chỉ được ghi danh võ sinh đang ở trạng thái Đang học, Tập thử hoặc Bảo lưu.',
+        details: [],
+      });
+    }
+    if (student.branchId !== cls.branchId) {
+      throw new BadRequestException({
+        code: 'BRANCH_MISMATCH',
+        message: 'Võ sinh và lớp học không thuộc cùng một chi nhánh.',
         details: [],
       });
     }
@@ -622,6 +657,16 @@ export class ClassesService {
         details: [],
       });
     }
+    if (
+      toClass.status === ClassStatus.paused ||
+      toClass.status === ClassStatus.closed
+    ) {
+      throw new BadRequestException({
+        code: 'CLASS_NOT_ACCEPTING_ENROLLMENT',
+        message: 'Lớp đích đang tạm ngưng hoặc đã đóng, không thể chuyển lớp.',
+        details: [],
+      });
+    }
 
     const transferRecord = await this.prisma.$transaction(async (tx) => {
       const activeFrom = await tx.enrollment.findFirst({
@@ -635,6 +680,21 @@ export class ClassesService {
         throw new NotFoundException({
           code: 'ENROLLMENT_NOT_FOUND',
           message: 'Võ sinh hiện không đang học ở lớp nguồn.',
+          details: [],
+        });
+      }
+
+      const alreadyInTarget = await tx.enrollment.findFirst({
+        where: {
+          classId: dto.toClassId,
+          studentId: dto.studentId,
+          status: EnrollmentStatus.active,
+        },
+      });
+      if (alreadyInTarget) {
+        throw new ConflictException({
+          code: 'ALREADY_ENROLLED',
+          message: 'Võ sinh đã đang theo học ở lớp đích.',
           details: [],
         });
       }
@@ -695,11 +755,112 @@ export class ClassesService {
     };
   }
 
+  async promoteFromWaitingList(
+    classId: string,
+    entryId: string,
+    actor: AuthenticatedUser,
+    ipAddress?: string | null,
+  ) {
+    const cls = await this.prisma.trainingClass.findUnique({
+      where: { id: classId },
+    });
+    if (!cls) {
+      throw new NotFoundException({
+        code: 'CLASS_NOT_FOUND',
+        message: 'Không tìm thấy lớp học.',
+        details: [],
+      });
+    }
+    if (cls.status === ClassStatus.paused || cls.status === ClassStatus.closed) {
+      throw new BadRequestException({
+        code: 'CLASS_NOT_ACCEPTING_ENROLLMENT',
+        message: 'Lớp học đang tạm ngưng hoặc đã đóng.',
+        details: [],
+      });
+    }
+
+    const promoted = await this.prisma.$transaction(async (tx) => {
+      const entry = await tx.waitingList.findFirst({
+        where: { id: entryId, classId, status: WaitingListStatus.waiting },
+      });
+      if (!entry) {
+        throw new NotFoundException({
+          code: 'WAITING_ENTRY_NOT_FOUND',
+          message: 'Không tìm thấy mục đang chờ trong danh sách chờ.',
+          details: [],
+        });
+      }
+
+      const activeCount = await tx.enrollment.count({
+        where: { classId, status: EnrollmentStatus.active },
+      });
+      if (activeCount >= cls.maxCapacity) {
+        throw new ConflictException({
+          code: 'CLASS_FULL',
+          message: 'Lớp học hiện vẫn đủ sĩ số, chưa có suất trống.',
+          details: [],
+        });
+      }
+
+      await tx.waitingList.update({
+        where: { id: entry.id },
+        data: { status: WaitingListStatus.enrolled },
+      });
+
+      return tx.enrollment.create({
+        data: {
+          classId,
+          studentId: entry.studentId,
+          status: EnrollmentStatus.active,
+        },
+        include: {
+          student: { select: { id: true, studentCode: true, fullName: true } },
+        },
+      });
+    });
+
+    await this.auditService.log({
+      actorId: actor.userId,
+      actorRole: actor.roles[0] ?? null,
+      action: 'WAITING_LIST_PROMOTED',
+      entityType: 'enrollment',
+      entityId: promoted.id,
+      afterData: {
+        classId,
+        waitingListEntryId: entryId,
+        studentId: promoted.studentId,
+      },
+      ipAddress: ipAddress ?? null,
+    });
+
+    return {
+      message: `Đã đưa võ sinh ${promoted.student.fullName} từ danh sách chờ vào lớp thành công.`,
+      enrollment: promoted,
+    };
+  }
+
   // ==========================================
   // 5. Class Sessions Generation & Substitution (FR-11)
   // ==========================================
 
-  async listSessions(classId: string) {
+  async listSessions(classId: string, actor: AuthenticatedUser) {
+    if (
+      actor.roles.includes(RoleCode.INSTRUCTOR) &&
+      !actor.roles.includes(RoleCode.ADMIN) &&
+      !actor.roles.includes(RoleCode.RECEPTIONIST)
+    ) {
+      const assigned = await this.prisma.classSchedule.findFirst({
+        where: { classId, instructor: { userId: actor.userId } },
+      });
+      if (!assigned) {
+        throw new ForbiddenException({
+          code: 'SCOPE_FORBIDDEN',
+          message: 'Bạn không được phân công phụ trách lớp học này.',
+          details: [],
+        });
+      }
+    }
+
     const items = await this.prisma.classSession.findMany({
       where: { classId },
       orderBy: [{ sessionDate: 'asc' }, { startTime: 'asc' }],

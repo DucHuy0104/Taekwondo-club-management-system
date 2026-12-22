@@ -86,6 +86,19 @@ export async function createStudent(payload: CreateStudentPayload) {
   });
 }
 
+export async function updateStudent(
+  id: string,
+  payload: {
+    status?: StudentStatus;
+    guardianConsentConfirmed?: boolean;
+  },
+) {
+  return apiFetch<StudentItem>(`/students/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function archiveStudent(id: string) {
   return apiFetch<{ id: string; status: StudentStatus; message: string }>(
     `/students/${id}/archive`,

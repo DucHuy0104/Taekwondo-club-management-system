@@ -4,6 +4,25 @@ export interface ApiError {
   details: unknown[];
 }
 
+export function formatApiError(err: unknown, fallback: string): string {
+  const apiErr = err as Partial<ApiError> | null | undefined;
+  const baseMessage =
+    typeof apiErr?.message === 'string' && apiErr.message.trim()
+      ? apiErr.message.trim()
+      : fallback;
+
+  if (Array.isArray(apiErr?.details) && apiErr.details.length > 0) {
+    const detailLines = apiErr.details
+      .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+      .map((item) => item.trim());
+    if (detailLines.length > 0) {
+      return `${baseMessage} ${detailLines.join(' ')}`;
+    }
+  }
+
+  return baseMessage;
+}
+
 export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
 
