@@ -1,0 +1,14 @@
+export function formatVnd(amount: number | bigint): string {
+  const numeric = typeof amount === 'bigint' ? Number(amount) : amount;
+  return `${new Intl.NumberFormat('vi-VN').format(numeric)} ₫`;
+}
+
+export function formatDateVn(isoDate: string | Date): string {
+  const date = typeof isoDate === 'string' ? new Date(isoDate) : isoDate;
+  return new Intl.DateTimeFormat('vi-VN', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  }).format(date);
+}
