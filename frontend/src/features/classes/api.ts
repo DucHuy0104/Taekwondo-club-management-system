@@ -138,6 +138,16 @@ export async function transferStudentClass(payload: {
   });
 }
 
+export async function promoteWaitingListEntry(
+  classId: string,
+  entryId: string,
+) {
+  return apiFetch<{ message: string }>(
+    `/classes/${classId}/waiting-list/${entryId}/promote`,
+    { method: 'POST' },
+  );
+}
+
 export async function fetchClassSessions(classId: string) {
   return apiFetch<{ items: ClassSessionItem[] }>(`/classes/${classId}/sessions`);
 }

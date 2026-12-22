@@ -4,9 +4,9 @@ Hệ thống phần mềm quản lý toàn diện giúp tự động hóa các n
 
 > **Trạng thái dự án:** Đã hoàn thiện đặc tả Pha 1 (`Vision & Scope`, `SRS`, `Use Case`, `ERD`, `ADR`), dựng khung `Backend (NestJS + Prisma)` + `Frontend (Next.js + Tailwind)` + `Docker Compose` + `GitHub Actions CI`, và triển khai xong **Lát cắt #1 (`Auth + RBAC + Audit Log`)**.
 
-### Cấu trúc thư mục & Tài liệu chính
-- **Đặc tả & Kiến trúc:** [Vision & Scope](docs/SRS/01-vision-and-scope.md) · [SRS & RBAC Pha 1](docs/SRS/02-srs-phase1-mvp.md) · [Use Case & Gherkin AC](docs/UseCase/01-use-cases-phase1-mvp.md) · [ERD Pha 1](docs/ERD/01-erd-phase1-mvp.md) · [ADR](docs/adr/001-modular-monolith-backend.md) · [Tech Stack](docs/doc/tech-stack.md)
-- **Mã nguồn & Dữ liệu:** `backend/` (NestJS + Prisma + PostgreSQL + Redis) · `frontend/` (Next.js + Tailwind + i18n) · `data/seed-catalog.json`
+### Cấu trúc thư mục chính
+- **Mã nguồn & Dữ liệu:** `backend/` (NestJS + Prisma + PostgreSQL + Redis) · `frontend/` (Next.js + Tailwind + i18n) · `data/seed-catalog.json` · `docker-compose.yml`
+- **Tài liệu nội bộ (`docs/`, `work-logs/`):** Lưu giữ nội bộ ở máy local (không đẩy lên GitHub).
 
 ### Khởi chạy nhanh ở Local
 ```bash
@@ -130,7 +130,7 @@ Hệ thống hỗ trợ phân quyền cấp chi tiết theo module và phạm vi
 
 ### Trạng thái các câu hỏi khởi động (`OQ`)
 - Các mục **đã chốt** (`OQ-01..08`, `2026-12-22`): Chỉ Taekwondo (`~300` HV / `10` HLV / `2` chi nhánh, sẵn `branch_id`); không tích hợp ERP ngoài (xuất `Excel`/`PDF`); ghi chú sức khỏe tùy chọn; stack `Next.js + NestJS + PostgreSQL + Prisma + Redis + Docker` trên VPS tại Việt Nam; thông báo `Email + Zalo OA`; vắng `3` buổi không phép & mốc `>= 16` tuổi đều cấu hình được trong hệ thống.
-- Các mục **còn mở (`[TBC]`)** được theo dõi chi tiết tại [01-vision-and-scope.md](docs/SRS/01-vision-and-scope.md#72-các-oq-còn-mở-cần-chốt-trước-khi-code-module-tương-ứng-tbc) (`OQ-07b`, `OQ-09..13`).
+- Các mục **còn mở (`[TBC]`)** gồm `OQ-07b` (chọn VNPay-QR hay MoMo), `OQ-09` (cơ chế mở khóa nợ quá hạn), `OQ-10` (lịch 3 lần retry), `OQ-11` (bảo lưu tối đa/hoàn tiền/voucher), `OQ-12` (`RTO`/`RPO`) và `OQ-13`.
 
 ---
 

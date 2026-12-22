@@ -104,11 +104,13 @@ describe('ClassesService (UC-03, FR-10..12, BR-06, BR-09, TC-13, TC-14)', () => 
   it('TC-13 / AC-03.1 / BR-09: puts student into Waiting List when class reaches maxCapacity', async () => {
     prisma.trainingClass.findUnique.mockResolvedValue({
       id: 'cls-1',
+      branchId: 'branch-1',
       maxCapacity: 20,
       status: ClassStatus.open,
     });
     prisma.student.findUnique.mockResolvedValue({
       id: 'st-21',
+      branchId: 'branch-1',
       status: 'active',
     });
     prisma.enrollment.findFirst.mockResolvedValue(null);
@@ -147,8 +149,17 @@ describe('ClassesService (UC-03, FR-10..12, BR-06, BR-09, TC-13, TC-14)', () => 
   });
 
   it('blocks duplicate active enrollment in same class with 409 ALREADY_ENROLLED', async () => {
-    prisma.trainingClass.findUnique.mockResolvedValue({ id: 'cls-1', maxCapacity: 20 });
-    prisma.student.findUnique.mockResolvedValue({ id: 'st-1', status: 'active' });
+    prisma.trainingClass.findUnique.mockResolvedValue({
+      id: 'cls-1',
+      branchId: 'branch-1',
+      status: ClassStatus.open,
+      maxCapacity: 20,
+    });
+    prisma.student.findUnique.mockResolvedValue({
+      id: 'st-1',
+      branchId: 'branch-1',
+      status: 'active',
+    });
     prisma.enrollment.findFirst.mockResolvedValue({ id: 'en-1', status: EnrollmentStatus.active });
 
     await expect(
@@ -156,17 +167,38 @@ describe('ClassesService (UC-03, FR-10..12, BR-06, BR-09, TC-13, TC-14)', () => 
     ).rejects.toThrow(ConflictException);
   });
 
+  it('blocks enrolling into a closed/paused class (QA state guard)', async () => {
+    prisma.trainingClass.findUnique.mockResolvedValue({
+      id: 'cls-closed',
+      branchId: 'branch-1',
+      status: ClassStatus.closed,
+      maxCapacity: 20,
+    });
+    prisma.student.findUnique.mockResolvedValue({
+      id: 'st-1',
+      branchId: 'branch-1',
+      status: 'active',
+    });
+
+    await expect(
+      service.enrollStudent('cls-closed', { studentId: 'st-1' }, adminActor),
+    ).rejects.toThrow(BadRequestException);
+  });
+
   it('TC-14 / BR-06: transfers student between classes and records append-only transfer history', async () => {
     prisma.trainingClass.findUnique.mockResolvedValue({
       id: 'cls-2',
+      status: ClassStatus.open,
       maxCapacity: 20,
     });
-    prisma.enrollment.findFirst.mockResolvedValue({
-      id: 'en-old',
-      classId: 'cls-1',
-      studentId: 'st-1',
-      status: EnrollmentStatus.active,
-    });
+    prisma.enrollment.findFirst
+      .mockResolvedValueOnce({
+        id: 'en-old',
+        classId: 'cls-1',
+        studentId: 'st-1',
+        status: EnrollmentStatus.active,
+      })
+      .mockResolvedValueOnce(null);
     prisma.enrollment.count.mockResolvedValue(5);
     prisma.enrollment.update.mockResolvedValue({ id: 'en-old', status: EnrollmentStatus.transferred });
     prisma.enrollment.create.mockResolvedValue({ id: 'en-new', status: EnrollmentStatus.active });
