@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import * as bcrypt from 'bcryptjs';
 import { BillingCycle, PrismaClient, RecordStatus } from '@prisma/client';
 
 const prisma = new PrismaClient();
@@ -106,6 +107,30 @@ async function main() {
           isActive: plan.is_active,
         },
       });
+    }
+  }
+
+  if (process.env.NODE_ENV !== 'production') {
+    const adminRole = await prisma.role.findUnique({ where: { code: 'ADMIN' } });
+    if (adminRole) {
+      const devAdminEmail = 'admin@taekwondo.local';
+      const existingAdmin = await prisma.user.findUnique({
+        where: { email: devAdminEmail },
+      });
+      if (!existingAdmin) {
+        const passwordHash = await bcrypt.hash('Admin@123456', 12);
+        await prisma.user.create({
+          data: {
+            fullName: 'Quản trị viên CLB (Dev)',
+            email: devAdminEmail,
+            phone: '0900000001',
+            passwordHash,
+            userRoles: {
+              create: [{ roleId: adminRole.id, branchId: defaultBranchId }],
+            },
+          },
+        });
+      }
     }
   }
 
