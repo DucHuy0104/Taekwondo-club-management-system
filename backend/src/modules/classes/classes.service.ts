@@ -494,7 +494,7 @@ export class ClassesService {
       if (existingActive) {
         throw new ConflictException({
           code: 'ALREADY_ENROLLED',
-          message: 'Võ sinh đã được ghi danh đang học trong lớp này (BR-09).',
+          message: 'Võ sinh đã được ghi danh đang học trong lớp này.',
           details: [],
         });
       }
@@ -590,7 +590,7 @@ export class ClassesService {
 
     return {
       outcome: 'waitlisted',
-      message: `Lớp đã đạt sức chứa tối đa (${cls.maxCapacity}). Võ sinh đã được đưa vào Danh sách chờ vị trí #${result.waitingEntry.priorityOrder} (BR-09).`,
+      message: `Lớp đã đạt sức chứa tối đa (${cls.maxCapacity}). Võ sinh đã được đưa vào danh sách chờ ở vị trí #${result.waitingEntry.priorityOrder}.`,
       waitingEntry: result.waitingEntry,
     };
   }
@@ -645,7 +645,7 @@ export class ClassesService {
       if (targetCount >= toClass.maxCapacity) {
         throw new ConflictException({
           code: 'CLASS_FULL',
-          message: 'Lớp đích đã đủ sĩ số, không thể chuyển lớp trực tiếp (BR-09).',
+          message: 'Lớp đích đã đủ sĩ số, không thể chuyển lớp trực tiếp.',
           details: [],
         });
       }
@@ -690,7 +690,7 @@ export class ClassesService {
     });
 
     return {
-      message: 'Đã chuyển lớp thành công và lưu lịch sử chuyển lớp (BR-06).',
+      message: 'Đã chuyển lớp thành công và đã lưu vào lịch sử chuyển lớp.',
       transfer: transferRecord,
     };
   }

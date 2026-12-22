@@ -148,7 +148,7 @@ export class StudentsService {
     if (targetStatus === StudentStatus.active && age < minAge && !consentAt) {
       throw new UnprocessableEntityException({
         code: 'CONSENT_REQUIRED',
-        message: `Võ sinh dưới ${minAge} tuổi bắt buộc phải có xác nhận đồng ý của phụ huynh/người giám hộ trước khi kích hoạt (BR-04).`,
+        message: `Võ sinh dưới ${minAge} tuổi bắt buộc phải có xác nhận đồng ý của phụ huynh/người giám hộ trước khi kích hoạt.`,
         details: [{ field: 'guardianConsentConfirmed', minAge, age }],
       });
     }
@@ -230,7 +230,7 @@ export class StudentsService {
     if (nextStatus === StudentStatus.active && age < minAge && !nextConsentAt) {
       throw new UnprocessableEntityException({
         code: 'CONSENT_REQUIRED',
-        message: `Võ sinh dưới ${minAge} tuổi bắt buộc phải có xác nhận đồng ý của phụ huynh/người giám hộ trước khi kích hoạt (BR-04).`,
+        message: `Võ sinh dưới ${minAge} tuổi bắt buộc phải có xác nhận đồng ý của phụ huynh/người giám hộ trước khi kích hoạt.`,
         details: [{ field: 'guardianConsentConfirmed', minAge, age }],
       });
     }
