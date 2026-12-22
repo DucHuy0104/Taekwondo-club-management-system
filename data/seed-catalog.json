@@ -1,0 +1,105 @@
+{
+  "_comment": "Seed catalog data for Taekwondo Club Management System (Phase 1 MVP). Contains only non-PII configuration and master data.",
+  "branches": [
+    {
+      "code": "CN-01",
+      "name": "Cơ sở 1 - Trung tâm",
+      "address": "[TBC - Địa chỉ cơ sở 1]",
+      "status": "active"
+    },
+    {
+      "code": "CN-02",
+      "name": "Cơ sở 2",
+      "address": "[TBC - Địa chỉ cơ sở 2]",
+      "status": "active"
+    }
+  ],
+  "roles": [
+    { "code": "ADMIN", "name": "Chủ CLB / Quản trị hệ thống" },
+    { "code": "INSTRUCTOR", "name": "Huấn luyện viên" },
+    { "code": "RECEPTIONIST", "name": "Quản lý học vụ / Lễ tân" },
+    { "code": "ACCOUNTANT", "name": "Kế toán" },
+    { "code": "PARENT", "name": "Phụ huynh" },
+    { "code": "STUDENT", "name": "Học sinh (>= 16 tuổi)" },
+    { "code": "EXAMINER", "name": "Ban giám khảo kỳ thi đai (Pha 2)" }
+  ],
+  "system_settings": [
+    {
+      "key": "absence_alert_threshold",
+      "value": "3",
+      "value_type": "integer",
+      "description": "Số buổi vắng liên tiếp để kích hoạt cảnh báo phụ huynh (BR-01)"
+    },
+    {
+      "key": "absence_count_mode",
+      "value": "unexcused_only",
+      "value_type": "enum(unexcused_only,all_absences)",
+      "description": "Chế độ đếm buổi vắng vào chuỗi cảnh báo (BR-01)"
+    },
+    {
+      "key": "min_independent_student_age",
+      "value": "16",
+      "value_type": "integer",
+      "description": "Độ tuổi tối thiểu (>=) được cấp tài khoản học sinh độc lập (BR-04)"
+    },
+    {
+      "key": "billing_max_retries",
+      "value": "3",
+      "value_type": "integer",
+      "description": "Số lần thử lại/nhắc thu phí trước khi chuyển công nợ (BR-02)"
+    },
+    {
+      "key": "overdue_lock_days",
+      "value": "30",
+      "value_type": "integer",
+      "description": "Số ngày quá hạn hóa đơn trước khi khóa tài khoản học viên (BR-03)"
+    },
+    {
+      "key": "maintenance_mode",
+      "value": "false",
+      "value_type": "boolean",
+      "description": "Bật/tắt chế độ cảnh báo bảo trì hệ thống (NFR-04)"
+    }
+  ],
+  "belt_ranks": [
+    { "code": "WHITE", "name": "Đai Trắng (Cấp 10)", "sort_order": 1, "color_hex": "#F8FAFC" },
+    { "code": "YELLOW_STRIPE", "name": "Đai Trắng Vạch Vàng (Cấp 9)", "sort_order": 2, "color_hex": "#FEF08A" },
+    { "code": "YELLOW", "name": "Đai Vàng (Cấp 8)", "sort_order": 3, "color_hex": "#FACC15" },
+    { "code": "GREEN_STRIPE", "name": "Đai Vàng Vạch Xanh (Cấp 7)", "sort_order": 4, "color_hex": "#BEF264" },
+    { "code": "GREEN", "name": "Đai Xanh Lá (Cấp 6)", "sort_order": 5, "color_hex": "#22C55E" },
+    { "code": "BLUE_STRIPE", "name": "Đai Xanh Lá Vạch Xanh Dương (Cấp 5)", "sort_order": 6, "color_hex": "#38BDF8" },
+    { "code": "BLUE", "name": "Đai Xanh Dương (Cấp 4)", "sort_order": 7, "color_hex": "#2563EB" },
+    { "code": "RED_STRIPE", "name": "Đai Xanh Dương Vạch Đỏ (Cấp 3)", "sort_order": 8, "color_hex": "#F87171" },
+    { "code": "RED", "name": "Đai Đỏ (Cấp 2)", "sort_order": 9, "color_hex": "#DC2626" },
+    { "code": "BLACK_STRIPE", "name": "Đai Đỏ Vạch Đen (Cấp 1)", "sort_order": 10, "color_hex": "#7F1D1D" },
+    { "code": "BLACK_1DAN", "name": "Đai Đen Nhất Đẳng (1 Dan)", "sort_order": 11, "color_hex": "#111827" },
+    { "code": "BLACK_2DAN", "name": "Đai Đen Nhị Đẳng (2 Dan)", "sort_order": 12, "color_hex": "#030712" },
+    { "code": "BLACK_3DAN", "name": "Đai Đen Tam Đẳng (3 Dan)", "sort_order": 13, "color_hex": "#000000" }
+  ],
+  "tuition_plans_sample": [
+    {
+      "code": "MONTHLY_3S",
+      "name": "Gói Tháng (3 buổi/tuần)",
+      "billing_cycle": "monthly",
+      "price_vnd": 500000,
+      "is_active": true,
+      "note": "Giá mẫu [TBC]"
+    },
+    {
+      "code": "QUARTERLY_3S",
+      "name": "Gói Quý 3 Tháng (3 buổi/tuần)",
+      "billing_cycle": "quarterly",
+      "price_vnd": 1400000,
+      "is_active": true,
+      "note": "Giá mẫu [TBC]"
+    },
+    {
+      "code": "YEARLY_UNLIMITED",
+      "name": "Gói Năm Không Giới Hạn",
+      "billing_cycle": "yearly",
+      "price_vnd": 5000000,
+      "is_active": true,
+      "note": "Giá mẫu [TBC]"
+    }
+  ]
+}
