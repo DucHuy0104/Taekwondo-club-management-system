@@ -85,6 +85,7 @@ obj/
 # =========================
 Skill_git.md
 work-logs/
+.agents/
 
 # =========================
 # Database, Uploads & Backups
