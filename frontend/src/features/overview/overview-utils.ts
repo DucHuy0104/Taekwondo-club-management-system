@@ -40,6 +40,7 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   CLASS_UPDATED: 'Cập nhật lớp học',
   STUDENT_ENROLLED: 'Ghi danh vào lớp',
   STUDENT_WAITLISTED: 'Thêm vào danh sách chờ',
+  WAITING_LIST_PROMOTED: 'Đưa từ danh sách chờ vào lớp',
   STUDENT_TRANSFERRED: 'Chuyển lớp võ sinh',
   CLASS_SESSIONS_GENERATED: 'Sinh lịch buổi học',
   TUITION_PLAN_CREATED: 'Tạo gói học phí',

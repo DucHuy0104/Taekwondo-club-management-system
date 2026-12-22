@@ -12,12 +12,46 @@ export type InvoiceStatus = 'unpaid' | 'partial' | 'paid' | 'overdue' | 'void';
 export type PaymentMethod = 'cash' | 'bank_transfer' | 'vnpay_qr' | 'momo';
 
 export const BILLING_CYCLE_LABELS: Record<BillingCycle, string> = {
-  monthly: 'Hằng tháng',
-  quarterly: 'Theo quý (3 tháng)',
-  yearly: 'Theo năm',
-  unlimited: 'Không giới hạn',
-  family: 'Gói gia đình',
+  monthly: 'Hằng tháng (×1)',
+  quarterly: 'Theo quý (×3 tháng)',
+  yearly: 'Theo năm (×12 tháng)',
+  unlimited: 'Không giới hạn (×1)',
+  family: 'Gói gia đình (×1)',
 };
+
+export function getBillingCycleMonths(cycle: BillingCycle): number {
+  if (cycle === 'quarterly') return 3;
+  if (cycle === 'yearly') return 12;
+  return 1;
+}
+
+export function calculateTuitionPlanTotal(
+  monthlyPriceVnd: number,
+  cycle: BillingCycle,
+  discountPercent = 0,
+) {
+  const months = getBillingCycleMonths(cycle);
+  const safeMonthly = Number.isFinite(monthlyPriceVnd)
+    ? Math.max(0, Math.round(monthlyPriceVnd))
+    : 0;
+  const safeDiscount = Number.isFinite(discountPercent)
+    ? Math.min(100, Math.max(0, discountPercent))
+    : 0;
+  const grossVnd = safeMonthly * months;
+  const discountAmountVnd = Math.round((grossVnd * safeDiscount) / 100);
+  const finalPriceVnd = Math.max(0, grossVnd - discountAmountVnd);
+  const effectiveMonthlyVnd =
+    months > 0 ? Math.round(finalPriceVnd / months) : finalPriceVnd;
+
+  return {
+    months,
+    grossVnd,
+    discountPercent: safeDiscount,
+    discountAmountVnd,
+    finalPriceVnd,
+    effectiveMonthlyVnd,
+  };
+}
 
 export const INVOICE_TYPE_LABELS: Record<InvoiceType, string> = {
   recurring: 'Học phí định kỳ',

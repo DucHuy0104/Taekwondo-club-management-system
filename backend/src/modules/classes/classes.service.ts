@@ -267,7 +267,7 @@ export class ClassesService {
         code,
         name: dto.name.trim(),
         targetGroup: dto.targetGroup?.trim() ?? null,
-        maxCapacity: dto.maxCapacity,
+        maxCapacity: dto.maxCapacity ?? 0, // 0 = unlimited, >0 = capped (CR-02)
         colorHex: dto.colorHex ?? '#2563EB',
         status: dto.status ?? ClassStatus.open,
         ...(dto.schedules && dto.schedules.length > 0
@@ -332,7 +332,7 @@ export class ClassesService {
       });
     }
 
-    if (dto.maxCapacity !== undefined) {
+    if (dto.maxCapacity !== undefined && dto.maxCapacity > 0) {
       const activeCount = await this.prisma.enrollment.count({
         where: { classId: id, status: EnrollmentStatus.active },
       });
@@ -352,7 +352,7 @@ export class ClassesService {
         ...(dto.targetGroup !== undefined
           ? { targetGroup: dto.targetGroup?.trim() || null }
           : {}),
-        ...(dto.maxCapacity ? { maxCapacity: dto.maxCapacity } : {}),
+        ...(dto.maxCapacity !== undefined ? { maxCapacity: dto.maxCapacity } : {}),
         ...(dto.colorHex ? { colorHex: dto.colorHex } : {}),
         ...(dto.status ? { status: dto.status } : {}),
       },
@@ -533,11 +533,14 @@ export class ClassesService {
         });
       }
 
-      const activeCount = await tx.enrollment.count({
-        where: { classId, status: EnrollmentStatus.active },
-      });
+      const isUnlimited = cls.maxCapacity <= 0;
+      const activeCount = isUnlimited
+        ? 0
+        : await tx.enrollment.count({
+            where: { classId, status: EnrollmentStatus.active },
+          });
 
-      if (activeCount < cls.maxCapacity) {
+      if (isUnlimited || activeCount < cls.maxCapacity) {
         const enrollment = await tx.enrollment.create({
           data: {
             classId,
@@ -561,7 +564,7 @@ export class ClassesService {
       if (alreadyWaiting) {
         throw new ConflictException({
           code: 'ALREADY_WAITLISTED',
-          message: 'Võ sinh đã nằm trong danh sách chờ của lớp này.',
+          message: 'Học viên đã nằm trong danh sách chờ của lớp này.',
           details: [],
         });
       }
@@ -603,7 +606,7 @@ export class ClassesService {
 
       return {
         outcome: 'enrolled',
-        message: 'Đã ghi danh võ sinh vào lớp thành công.',
+        message: 'Đã ghi danh học viên vào lớp thành công.',
         enrollment: result.enrollment,
       };
     }
@@ -624,7 +627,7 @@ export class ClassesService {
 
     return {
       outcome: 'waitlisted',
-      message: `Lớp đã đạt sức chứa tối đa (${cls.maxCapacity}). Võ sinh đã được đưa vào danh sách chờ ở vị trí #${result.waitingEntry.priorityOrder}.`,
+      message: `Lớp đã đạt sức chứa tối đa (${cls.maxCapacity}). Học viên đã được đưa vào danh sách chờ ở vị trí #${result.waitingEntry.priorityOrder}.`,
       waitingEntry: result.waitingEntry,
     };
   }
@@ -698,15 +701,18 @@ export class ClassesService {
         });
       }
 
-      const targetCount = await tx.enrollment.count({
-        where: { classId: dto.toClassId, status: EnrollmentStatus.active },
-      });
-      if (targetCount >= toClass.maxCapacity) {
-        throw new ConflictException({
-          code: 'CLASS_FULL',
-          message: 'Lớp đích đã đủ sĩ số, không thể chuyển lớp trực tiếp.',
-          details: [],
+      // CR-02: Enforce cap only when target class has maxCapacity > 0
+      if (toClass.maxCapacity > 0) {
+        const targetCount = await tx.enrollment.count({
+          where: { classId: dto.toClassId, status: EnrollmentStatus.active },
         });
+        if (targetCount >= toClass.maxCapacity) {
+          throw new ConflictException({
+            code: 'CLASS_FULL',
+            message: 'Lớp đích đã đủ sĩ số, không thể chuyển lớp trực tiếp.',
+            details: [],
+          });
+        }
       }
 
       await tx.enrollment.update({
@@ -790,15 +796,18 @@ export class ClassesService {
         });
       }
 
-      const activeCount = await tx.enrollment.count({
-        where: { classId, status: EnrollmentStatus.active },
-      });
-      if (activeCount >= cls.maxCapacity) {
-        throw new ConflictException({
-          code: 'CLASS_FULL',
-          message: 'Lớp học hiện vẫn đủ sĩ số, chưa có suất trống.',
-          details: [],
+      // CR-02: Enforce cap only when class has maxCapacity > 0
+      if (cls.maxCapacity > 0) {
+        const activeCount = await tx.enrollment.count({
+          where: { classId, status: EnrollmentStatus.active },
         });
+        if (activeCount >= cls.maxCapacity) {
+          throw new ConflictException({
+            code: 'CLASS_FULL',
+            message: 'Lớp học hiện vẫn đủ sĩ số, chưa có suất trống.',
+            details: [],
+          });
+        }
       }
 
       await tx.waitingList.update({

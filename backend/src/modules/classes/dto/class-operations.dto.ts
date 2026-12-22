@@ -25,11 +25,14 @@ export class UpdateClassDto {
   @MaxLength(100)
   targetGroup?: string;
 
-  @ApiPropertyOptional({ example: 25 })
+  @ApiPropertyOptional({
+    example: 25,
+    description: '0 = không giới hạn, 1..500 = giới hạn sĩ số (CR-02)',
+  })
   @IsOptional()
-  @IsInt()
-  @Min(1)
-  @Max(500)
+  @IsInt({ message: 'Sức chứa phải là số nguyên.' })
+  @Min(0, { message: 'Sức chứa không được nhỏ hơn 0.' })
+  @Max(500, { message: 'Sức chứa giới hạn tối đa là 500 (hoặc chọn 0 cho không giới hạn).' })
   maxCapacity?: number;
 
   @ApiPropertyOptional({ example: '#16A34A' })

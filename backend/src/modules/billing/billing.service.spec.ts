@@ -4,6 +4,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import {
+  BillingCycle,
   InvoiceStatus,
   InvoiceType,
   PaymentMethod,
@@ -18,6 +19,7 @@ import {
 import {
   BillingService,
   getMonthUtcBoundsForVn,
+  isMonthCoveredByCycle,
 } from './billing.service';
 
 describe('BillingService (FR-15..17, FR-22, CR-01, UC-07, BR-02, BR-13, BR-14)', () => {
@@ -42,6 +44,7 @@ describe('BillingService (FR-15..17, FR-22, CR-01, UC-07, BR-02, BR-13, BR-14)',
       findUnique: jest.Mock;
       create: jest.Mock;
       update: jest.Mock;
+      updateMany: jest.Mock;
     };
     payment: {
       findMany: jest.Mock;
@@ -83,6 +86,7 @@ describe('BillingService (FR-15..17, FR-22, CR-01, UC-07, BR-02, BR-13, BR-14)',
         findUnique: jest.fn(),
         create: jest.fn(),
         update: jest.fn(),
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       },
       payment: {
         findMany: jest.fn(),
@@ -119,6 +123,7 @@ describe('BillingService (FR-15..17, FR-22, CR-01, UC-07, BR-02, BR-13, BR-14)',
           id: 'plan-1',
           code: 'MONTHLY_3S',
           name: 'Gói Tháng',
+          billingCycle: BillingCycle.monthly,
           priceVnd: 500000n,
         },
       },
@@ -135,11 +140,14 @@ describe('BillingService (FR-15..17, FR-22, CR-01, UC-07, BR-02, BR-13, BR-14)',
           id: 'plan-1',
           code: 'MONTHLY_3S',
           name: 'Gói Tháng',
+          billingCycle: BillingCycle.monthly,
           priceVnd: 500000n,
         },
       },
     ]);
-    prisma.invoice.findMany.mockResolvedValue([{ studentId: 'st-1' }]);
+    prisma.invoice.findMany.mockResolvedValue([
+      { studentId: 'st-1', billingPeriod: '2026-12' },
+    ]);
     prisma.invoice.create.mockResolvedValue({
       id: 'inv-2',
       invoiceCode: 'INV-202612-ABCD',
@@ -311,5 +319,70 @@ describe('BillingService (FR-15..17, FR-22, CR-01, UC-07, BR-02, BR-13, BR-14)',
     const bounds = getMonthUtcBoundsForVn('2026-12');
     expect(bounds.startUtc.toISOString()).toBe('2026-11-30T17:00:00.000Z');
     expect(bounds.endUtc.toISOString()).toBe('2026-12-31T17:00:00.000Z');
+  });
+
+  it('does not double-bill quarterly or yearly subscriptions within their active billing cycle', async () => {
+    expect(isMonthCoveredByCycle('2027-01', '2026-12', BillingCycle.quarterly)).toBe(true);
+    expect(isMonthCoveredByCycle('2027-02', '2026-12', BillingCycle.quarterly)).toBe(true);
+    expect(isMonthCoveredByCycle('2027-03', '2026-12', BillingCycle.quarterly)).toBe(false);
+    expect(isMonthCoveredByCycle('2027-11', '2026-12', BillingCycle.yearly)).toBe(true);
+    expect(isMonthCoveredByCycle('2027-12', '2026-12', BillingCycle.yearly)).toBe(false);
+
+    prisma.studentSubscription.findMany.mockResolvedValue([
+      {
+        studentId: 'st-q',
+        endDate: null,
+        student: {
+          id: 'st-q',
+          branchId: 'b-1',
+          familyAccountId: null,
+          studentCode: 'VS-Q1',
+          fullName: 'Học viên Gói Quý',
+        },
+        tuitionPlan: {
+          id: 'plan-q',
+          code: 'QUARTERLY_3S',
+          name: 'Gói Quý 3 Tháng',
+          billingCycle: BillingCycle.quarterly,
+          priceVnd: 1400000n,
+        },
+      },
+    ]);
+    prisma.invoice.findMany.mockResolvedValue([
+      { studentId: 'st-q', billingPeriod: '2026-12' },
+    ]);
+
+    const res = await service.generateMonthlyInvoices(
+      { billingPeriod: '2027-01' },
+      adminActor,
+    );
+
+    expect(res.createdCount).toBe(0);
+    expect(res.skippedCount).toBe(1);
+    expect(prisma.invoice.create).not.toHaveBeenCalled();
+  });
+
+  it('blocks assigning a tuition plan from a different branch (BRANCH_MISMATCH)', async () => {
+    prisma.student.findUnique.mockResolvedValue({
+      id: 'st-1',
+      fullName: 'Nguyễn Văn A',
+      status: StudentStatus.active,
+      branchId: 'branch-1',
+    });
+    prisma.tuitionPlan.findUnique.mockResolvedValue({
+      id: 'plan-b2',
+      branchId: 'branch-2',
+      code: 'PLAN_B2',
+      name: 'Gói CS2',
+      priceVnd: 500000n,
+      isActive: true,
+    });
+
+    await expect(
+      service.assignSubscription(
+        { studentId: 'st-1', tuitionPlanId: 'plan-b2' },
+        adminActor,
+      ),
+    ).rejects.toThrow(BadRequestException);
   });
 });

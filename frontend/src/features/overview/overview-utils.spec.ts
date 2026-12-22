@@ -99,6 +99,9 @@ describe('overview-utils', () => {
 
   it('maps audit actions to readable Vietnamese labels', () => {
     expect(formatAuditActionVn('PAYMENT_RECORDED')).toBe('Ghi nhận thu học phí');
+    expect(formatAuditActionVn('WAITING_LIST_PROMOTED')).toBe(
+      'Đưa từ danh sách chờ vào lớp',
+    );
     expect(formatAuditActionVn('UNKNOWN_ACTION')).toBe('UNKNOWN_ACTION');
   });
 });

@@ -17,8 +17,9 @@ import {
   InstructorItem,
   TrainingClassItem,
 } from '@/features/classes/api';
+import { formatDayOfWeekVn } from '@/features/classes/class-utils';
 import { fetchStudents, StudentItem } from '@/features/students/api';
-import { formatDateTimeVn, formatVnd } from '@/shared/utils/format';
+import { formatDateTimeVn, formatDateVn, formatVnd } from '@/shared/utils/format';
 import {
   formatAuditActionVn,
   summarizeClasses,
@@ -40,7 +41,6 @@ interface OverviewPanelProps {
 }
 
 export function OverviewPanel({
-  user,
   isAdmin,
   canViewClasses,
   onNavigateTab,
@@ -80,9 +80,9 @@ export function OverviewPanel({
       setClasses(classesRes.items);
       setInstructors(instructorsRes.items);
       setAccounting(accountingRes);
-      setRecentLogs(auditRes.items.slice(0, 5));
+      setRecentLogs(auditRes.items.slice(0, 6));
     } catch {
-      setError('Không thể tải số liệu báo cáo tổng quan.');
+      setError('Không thể tải dữ liệu tổng quan.');
     } finally {
       setLoading(false);
     }
@@ -95,92 +95,42 @@ export function OverviewPanel({
   const studentStats = summarizeStudents(students);
   const classStats = summarizeClasses(classes);
 
-  const unpaidInvoiceCount = accounting
-    ? accounting.periodSummary.invoiceCounts.unpaid +
-      accounting.periodSummary.invoiceCounts.partial +
-      accounting.periodSummary.invoiceCounts.overdue
-    : 0;
+  const unpaidInvoices = accounting
+    ? accounting.invoices.filter((inv) => Number(inv.remainingAmountVnd) > 0)
+    : [];
+
+  const totalCollected = Number(
+    accounting?.periodSummary.collectedForPeriodVnd ?? 0,
+  );
+  const totalBilled = Number(accounting?.periodSummary.totalBilledVnd ?? 0);
+  const totalOutstanding = Number(
+    accounting?.periodSummary.outstandingVnd ?? 0,
+  );
 
   return (
-    <div className="space-y-6">
-      {/* Header bar & Quick Actions */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
-        <div>
-          <h2 className="text-lg font-bold text-slate-900">
-            Báo cáo nhanh Câu lạc bộ — Tháng {currentMonth}
-          </h2>
-          <p className="mt-0.5 text-xs text-slate-600">
-            Tổng hợp trực tiếp tình hình võ sinh, lớp học, doanh thu & công nợ
-            hiện tại của CLB.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {isAdmin && (
-            <>
-              <button
-                type="button"
-                onClick={() => onNavigateTab('students')}
-                className="min-h-[38px] rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800"
-              >
-                + Tiếp nhận võ sinh
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigateTab('classes')}
-                className="min-h-[38px] rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-800 hover:bg-blue-100"
-              >
-                + Mở lớp học
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigateTab('billing')}
-                className="min-h-[38px] rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
-              >
-                Kế toán tháng {currentMonth}
-              </button>
-            </>
-          )}
-          <button
-            type="button"
-            onClick={loadOverview}
-            disabled={loading}
-            className="min-h-[38px] rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-          >
-            {loading ? 'Đang làm mới...' : 'Làm mới'}
-          </button>
-        </div>
-      </div>
-
+    <div className="space-y-4">
       {error && (
         <div
           role="alert"
-          className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+          className="rounded-md border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700"
         >
           {error}
         </div>
       )}
 
-      {/* KPI Row */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {/* Flat Unified KPI Strip — No rainbow gradients */}
+      <section className="grid divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-4">
         <button
           type="button"
           onClick={() => onNavigateTab('students')}
-          className="group rounded-xl border border-slate-200 bg-gradient-to-br from-white to-blue-50/50 p-4 text-left transition hover:border-blue-300 hover:shadow-sm"
+          className="p-4 text-left transition hover:bg-slate-50/80"
         >
-          <div className="flex items-center justify-between">
-            <p className="text-xs font-semibold uppercase tracking-wide text-blue-700">
-              Võ sinh đang học
-            </p>
-            <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-semibold text-blue-800">
-              Tổng {studentStats.total}
-            </span>
-          </div>
-          <p className="mt-2 text-2xl font-bold text-slate-900">
-            {loading ? '...' : studentStats.active}
+          <p className="text-xs font-medium text-slate-500">Học viên đang học</p>
+          <p className="mt-1.5 text-2xl font-bold tabular-nums text-slate-900">
+            {loading ? '—' : studentStats.active}
           </p>
-          <p className="mt-1.5 text-xs text-slate-600">
-            {studentStats.pendingOrTrial} chờ duyệt/tập thử ·{' '}
+          <p className="mt-1 text-xs tabular-nums text-slate-500">
+            Tổng {studentStats.total} · {studentStats.pendingOrTrial} chờ duyệt ·{' '}
             {studentStats.onHold} bảo lưu
           </p>
         </button>
@@ -189,22 +139,14 @@ export function OverviewPanel({
           <button
             type="button"
             onClick={() => onNavigateTab('classes')}
-            className="group rounded-xl border border-slate-200 bg-gradient-to-br from-white to-indigo-50/50 p-4 text-left transition hover:border-indigo-300 hover:shadow-sm"
+            className="p-4 text-left transition hover:bg-slate-50/80"
           >
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-semibold uppercase tracking-wide text-indigo-700">
-                Lớp học & Sĩ số
-              </p>
-              <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] font-semibold text-indigo-800">
-                {instructors.length} HLV
-              </span>
-            </div>
-            <p className="mt-2 text-2xl font-bold text-slate-900">
-              {loading ? '...' : `${classStats.activeClasses} lớp`}
+            <p className="text-xs font-medium text-slate-500">Lớp đang mở</p>
+            <p className="mt-1.5 text-2xl font-bold tabular-nums text-slate-900">
+              {loading ? '—' : classStats.activeClasses}
             </p>
-            <p className="mt-1.5 text-xs text-slate-600">
-              Lấp đầy {classStats.totalEnrolled}/{classStats.totalCapacity} (
-              {classStats.occupancyPercent}%) · {classStats.totalWaitlisted} chờ
+            <p className="mt-1 text-xs tabular-nums text-slate-500">
+              Tổng sĩ số {classStats.totalEnrolled} học viên · {instructors.length} HLV
             </p>
           </button>
         )}
@@ -214,343 +156,319 @@ export function OverviewPanel({
             <button
               type="button"
               onClick={() => onNavigateTab('billing')}
-              className="group rounded-xl border border-emerald-200 bg-gradient-to-br from-white to-emerald-50/70 p-4 text-left transition hover:border-emerald-300 hover:shadow-sm"
+              className="p-4 text-left transition hover:bg-slate-50/80"
             >
-              <div className="flex items-center justify-between">
-                <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">
-                  Thực thu tháng {currentMonth}
-                </p>
-                <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
-                  {accounting?.periodSummary.collectionRatePercent ?? 0}%
-                </span>
-              </div>
-              <p className="mt-2 text-2xl font-bold text-emerald-950">
-                {loading
-                  ? '...'
-                  : formatVnd(
-                      Number(
-                        accounting?.periodSummary.collectedForPeriodVnd ?? 0,
-                      ),
-                    )}
+              <p className="text-xs font-medium text-slate-500">
+                Đã thu tháng {currentMonth}
               </p>
-              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-emerald-100">
-                <div
-                  className="h-full rounded-full bg-emerald-600 transition-all"
-                  style={{
-                    width: `${Math.min(100, accounting?.periodSummary.collectionRatePercent ?? 0)}%`,
-                  }}
-                />
-              </div>
-              <p className="mt-1 text-[11px] text-emerald-800">
-                Phải thu:{' '}
-                {formatVnd(
-                  Number(accounting?.periodSummary.totalBilledVnd ?? 0),
-                )}
+              <p className="mt-1.5 text-2xl font-bold tabular-nums text-emerald-700">
+                {loading ? '—' : formatVnd(totalCollected)}
+              </p>
+              <p className="mt-1 text-xs tabular-nums text-slate-500">
+                Đạt {accounting?.periodSummary.collectionRatePercent ?? 0}% /{' '}
+                {formatVnd(totalBilled)}
               </p>
             </button>
 
             <button
               type="button"
               onClick={() => onNavigateTab('billing')}
-              className="group rounded-xl border border-amber-200 bg-gradient-to-br from-white to-amber-50/70 p-4 text-left transition hover:border-amber-300 hover:shadow-sm"
+              className="p-4 text-left transition hover:bg-slate-50/80"
             >
-              <div className="flex items-center justify-between">
-                <p className="text-xs font-semibold uppercase tracking-wide text-amber-800">
-                  Công nợ tháng {currentMonth}
-                </p>
-                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
-                  {unpaidInvoiceCount} HĐ
-                </span>
-              </div>
-              <p className="mt-2 text-2xl font-bold text-amber-950">
-                {loading
-                  ? '...'
-                  : formatVnd(
-                      Number(accounting?.periodSummary.outstandingVnd ?? 0),
-                    )}
+              <p className="text-xs font-medium text-slate-500">
+                Công nợ tháng {currentMonth}
               </p>
-              <p className="mt-1.5 text-xs text-amber-900">
-                Dòng tiền TM:{' '}
-                {formatVnd(
-                  Number(accounting?.cashFlowSummary.byMethod.cashVnd ?? 0),
-                )}{' '}
-                · CK:{' '}
-                {formatVnd(
-                  Number(
-                    accounting?.cashFlowSummary.byMethod.bankTransferVnd ?? 0,
-                  ),
-                )}
+              <p
+                className={`mt-1.5 text-2xl font-bold tabular-nums ${
+                  totalOutstanding > 0 ? 'text-red-700' : 'text-slate-900'
+                }`}
+              >
+                {loading ? '—' : formatVnd(totalOutstanding)}
+              </p>
+              <p className="mt-1 text-xs tabular-nums text-slate-500">
+                {unpaidInvoices.length} hóa đơn chưa thu đủ
               </p>
             </button>
           </>
         )}
-      </div>
+      </section>
 
-      {/* Middle Insights Grid: Class Occupancy + Belt Distribution & Action Items */}
-      <div className="grid gap-6 lg:grid-cols-2">
-        {/* Left: Class Capacity Overview */}
-        {canViewClasses && (
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-slate-900">
-                Tình hình sĩ số các lớp học
-              </h3>
-              <button
-                type="button"
-                onClick={() => onNavigateTab('classes')}
-                className="text-xs font-semibold text-blue-700 hover:underline"
-              >
-                Xem tất cả →
-              </button>
-            </div>
-
-            {classes.length === 0 ? (
-              <div className="mt-4 rounded-lg border border-dashed border-slate-300 bg-white p-5 text-center">
-                <p className="text-sm text-slate-600">
-                  Chưa có lớp học nào được tạo.
-                </p>
-                {isAdmin && (
-                  <button
-                    type="button"
-                    onClick={() => onNavigateTab('classes')}
-                    className="mt-2 rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800"
-                  >
-                    Tạo lớp học đầu tiên
-                  </button>
-                )}
-              </div>
-            ) : (
-              <div className="mt-3 space-y-3">
-                {classes.slice(0, 5).map((cls) => {
-                  const pct =
-                    cls.maxCapacity > 0
-                      ? Math.min(
-                          100,
-                          Math.round(
-                            (cls.activeEnrollmentCount / cls.maxCapacity) * 100,
-                          ),
-                        )
-                      : 0;
-                  const barColor =
-                    pct >= 100
-                      ? 'bg-red-500'
-                      : pct >= 85
-                        ? 'bg-amber-500'
-                        : 'bg-blue-600';
-
-                  return (
-                    <div
-                      key={cls.id}
-                      className="rounded-lg border border-slate-200 bg-white p-3"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex min-w-0 items-center gap-2">
-                          <span
-                            className="h-3 w-3 shrink-0 rounded-full border border-black/10"
-                            style={{ backgroundColor: cls.colorHex }}
-                            aria-hidden="true"
-                          />
-                          <p className="truncate text-sm font-semibold text-slate-900">
-                            {cls.name}
-                          </p>
-                        </div>
-                        <div className="flex shrink-0 items-center gap-2 text-xs">
-                          <span className="font-semibold text-slate-800">
-                            {cls.activeEnrollmentCount}/{cls.maxCapacity}
-                          </span>
-                          {cls.waitingListCount > 0 && (
-                            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
-                              +{cls.waitingListCount} chờ
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                      <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-100">
-                        <div
-                          className={`h-full rounded-full ${barColor}`}
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Right: Belt Distribution + Quick Alerts */}
-        <div className="space-y-4">
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-slate-900">
-                Phân bố cấp đai võ sinh
-              </h3>
-              <button
-                type="button"
-                onClick={() => onNavigateTab('students')}
-                className="text-xs font-semibold text-blue-700 hover:underline"
-              >
-                Quản lý hồ sơ →
-              </button>
-            </div>
-
-            {studentStats.beltDistribution.length === 0 ? (
-              <p className="mt-3 text-sm text-slate-600">
-                Chưa có dữ liệu võ sinh để thống kê cấp đai.
-              </p>
-            ) : (
-              <div className="mt-3 space-y-2.5">
-                {studentStats.beltDistribution.slice(0, 6).map((belt) => (
-                  <div key={belt.name} className="space-y-1">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="inline-flex items-center gap-2 font-medium text-slate-800">
-                        <span
-                          className="h-3 w-3 rounded-full border border-slate-300"
-                          style={{ backgroundColor: belt.colorHex }}
-                          aria-hidden="true"
-                        />
-                        {belt.name}
-                      </span>
-                      <span className="font-semibold text-slate-700">
-                        {belt.count} võ sinh ({belt.percent}%)
-                      </span>
-                    </div>
-                    <div className="h-2 w-full overflow-hidden rounded-full bg-white">
-                      <div
-                        className="h-full rounded-full bg-slate-700"
-                        style={{ width: `${Math.max(4, belt.percent)}%` }}
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Actionable Reminders for Admin */}
+      {/* Main Operational Split: 8 cols Tables / 4 cols Side Panels */}
+      <div className="grid gap-4 lg:grid-cols-12">
+        {/* Left Column: Real Operational Tables */}
+        <div className="space-y-4 lg:col-span-8">
+          {/* Table 1: Unpaid Tuition This Month (Admin) */}
           {isAdmin && (
-            <div className="rounded-xl border border-slate-200 bg-white p-4">
-              <h3 className="text-sm font-bold text-slate-900">
-                Việc cần chú ý hôm nay
-              </h3>
-              <ul className="mt-2.5 divide-y divide-slate-100 text-sm">
-                <li className="flex items-center justify-between py-2">
-                  <span className="text-slate-700">
-                    Hồ sơ chờ duyệt / tập thử
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => onNavigateTab('students')}
-                    className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                      studentStats.pendingOrTrial > 0
-                        ? 'bg-amber-100 text-amber-800 hover:bg-amber-200'
-                        : 'bg-slate-100 text-slate-600'
-                    }`}
-                  >
-                    {studentStats.pendingOrTrial} hồ sơ
-                  </button>
-                </li>
-                <li className="flex items-center justify-between py-2">
-                  <span className="text-slate-700">
-                    Hóa đơn chưa thu đủ tháng {currentMonth}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => onNavigateTab('billing')}
-                    className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                      unpaidInvoiceCount > 0
-                        ? 'bg-red-100 text-red-700 hover:bg-red-200'
-                        : 'bg-emerald-100 text-emerald-700'
-                    }`}
-                  >
-                    {unpaidInvoiceCount} hóa đơn
-                  </button>
-                </li>
-                <li className="flex items-center justify-between py-2">
-                  <span className="text-slate-700">
-                    Võ sinh trong danh sách chờ lớp
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => onNavigateTab('classes')}
-                    className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                      classStats.totalWaitlisted > 0
-                        ? 'bg-blue-100 text-blue-800 hover:bg-blue-200'
-                        : 'bg-slate-100 text-slate-600'
-                    }`}
-                  >
-                    {classStats.totalWaitlisted} võ sinh
-                  </button>
-                </li>
-              </ul>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Bottom Row: Recent Club Activity + Compact Account Strip */}
-      {isAdmin && (
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold text-slate-900">
-              Hoạt động gần đây của CLB
-            </h3>
-            <button
-              type="button"
-              onClick={() => onNavigateTab('audit')}
-              className="text-xs font-semibold text-blue-700 hover:underline"
-            >
-              Xem nhật ký đầy đủ →
-            </button>
-          </div>
-          {recentLogs.length === 0 ? (
-            <p className="mt-3 text-xs text-slate-500">
-              Chưa có hoạt động nào được ghi nhận.
-            </p>
-          ) : (
-            <ul className="mt-3 divide-y divide-slate-100 text-xs">
-              {recentLogs.map((log) => (
-                <li
-                  key={log.id}
-                  className="flex flex-wrap items-center justify-between gap-2 py-2"
+            <section className="rounded-lg border border-slate-200 bg-white">
+              <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+                <h2 className="text-sm font-semibold text-slate-900">
+                  Học phí chưa thu đủ — Tháng {currentMonth}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('billing')}
+                  className="text-xs font-medium text-[#0F2942] hover:underline"
                 >
-                  <div className="flex items-center gap-2">
-                    <span className="rounded bg-slate-100 px-2 py-0.5 font-semibold text-slate-800">
-                      {formatAuditActionVn(log.action)}
-                    </span>
-                    <span className="text-slate-600">
-                      bởi{' '}
-                      <strong className="font-medium text-slate-800">
-                        {log.actor?.fullName || 'Hệ thống'}
-                      </strong>
-                    </span>
-                  </div>
-                  <span className="text-slate-500">
-                    {formatDateTimeVn(log.createdAt)}
-                  </span>
-                </li>
-              ))}
-            </ul>
+                  Mở sổ thu phí
+                </button>
+              </div>
+              {loading ? (
+                <p className="p-4 text-sm text-slate-500">Đang tải...</p>
+              ) : unpaidInvoices.length === 0 ? (
+                <p className="px-4 py-5 text-sm text-slate-500">
+                  Không có hóa đơn chưa thu trong tháng {currentMonth}.
+                </p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="min-w-full divide-y divide-slate-200 text-sm">
+                    <thead className="bg-slate-50">
+                      <tr className="text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                        <th className="px-4 py-2">Học viên</th>
+                        <th className="px-4 py-2">Mã hóa đơn</th>
+                        <th className="px-4 py-2">Hạn đóng</th>
+                        <th className="px-4 py-2 text-right">Còn nợ</th>
+                        <th className="px-4 py-2 text-right" />
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {unpaidInvoices.slice(0, 6).map((inv) => (
+                        <tr key={inv.id} className="hover:bg-slate-50/70">
+                          <td className="px-4 py-2.5 font-medium text-slate-900">
+                            {inv.student.fullName}
+                            <span className="ml-1.5 text-xs font-normal text-slate-500">
+                              {inv.student.studentCode}
+                            </span>
+                          </td>
+                          <td className="px-4 py-2.5 font-mono text-xs text-slate-600">
+                            {inv.invoiceCode}
+                          </td>
+                          <td className="px-4 py-2.5 tabular-nums text-slate-600">
+                            {formatDateVn(inv.dueDate)}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-semibold tabular-nums text-red-700">
+                            {formatVnd(Number(inv.remainingAmountVnd))}
+                          </td>
+                          <td className="px-4 py-2.5 text-right">
+                            <button
+                              type="button"
+                              onClick={() => onNavigateTab('billing')}
+                              className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-[#0F2942] hover:bg-slate-50"
+                            >
+                              Thu phí
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* Table 2: Class Schedule & Occupancy */}
+          {canViewClasses && (
+            <section className="rounded-lg border border-slate-200 bg-white">
+              <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+                <h2 className="text-sm font-semibold text-slate-900">
+                  Lớp tập & Sĩ số hiện tại
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('classes')}
+                  className="text-xs font-medium text-[#0F2942] hover:underline"
+                >
+                  Quản lý lớp
+                </button>
+              </div>
+              {loading ? (
+                <p className="p-4 text-sm text-slate-500">Đang tải...</p>
+              ) : classes.length === 0 ? (
+                <div className="flex items-center justify-between px-4 py-5">
+                  <p className="text-sm text-slate-500">Chưa có lớp tập nào.</p>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => onNavigateTab('classes')}
+                      className="rounded-md bg-[#0F2942] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#163A5C]"
+                    >
+                      + Tạo lớp tập
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="min-w-full divide-y divide-slate-200 text-sm">
+                    <thead className="bg-slate-50">
+                      <tr className="text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                        <th className="px-4 py-2">Lớp tập</th>
+                        <th className="px-4 py-2">Lịch trong tuần</th>
+                        <th className="px-4 py-2 text-right">Sĩ số</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {classes.slice(0, 8).map((cls) => (
+                        <tr key={cls.id} className="hover:bg-slate-50/70">
+                          <td className="px-4 py-2.5">
+                            <div className="flex items-center gap-2">
+                              <span
+                                className="h-2.5 w-2.5 shrink-0 rounded-full"
+                                style={{ backgroundColor: cls.colorHex }}
+                                aria-hidden="true"
+                              />
+                              <span className="font-medium text-slate-900">
+                                {cls.name}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="px-4 py-2.5 text-xs text-slate-600">
+                            {cls.schedules.length === 0
+                              ? 'Chưa xếp lịch'
+                              : cls.schedules
+                                  .map(
+                                    (s) =>
+                                      `${formatDayOfWeekVn(s.dayOfWeek)} ${s.startTime}–${s.endTime}`,
+                                  )
+                                  .join(', ')}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-semibold tabular-nums text-slate-900">
+                            {cls.maxCapacity <= 0 ? (
+                              <span>{cls.activeEnrollmentCount} (Không giới hạn)</span>
+                            ) : (
+                              <span
+                                className={
+                                  cls.activeEnrollmentCount >= cls.maxCapacity
+                                    ? 'text-amber-700'
+                                    : 'text-slate-900'
+                                }
+                              >
+                                {cls.activeEnrollmentCount}/{cls.maxCapacity}
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
           )}
         </div>
-      )}
 
-      {/* Compact Current Account Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
-        <span>
-          Tài khoản đăng nhập:{' '}
-          <strong className="text-slate-900">{user.email || '—'}</strong>
-        </span>
-        <span>
-          SĐT: <strong className="text-slate-900">{user.phone || '—'}</strong>
-        </span>
-        <span>
-          Chi nhánh phụ trách:{' '}
-          <strong className="text-slate-900">
-            {user.branchIds.length > 0 ? user.branchIds.length : 'Toàn CLB'}
-          </strong>
-        </span>
+        {/* Right Column: Actions, Belt Breakdown, Activity */}
+        <div className="space-y-4 lg:col-span-4">
+          {isAdmin && (
+            <section className="rounded-lg border border-slate-200 bg-white p-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-slate-900">
+                  Thao tác nhanh
+                </h2>
+                <button
+                  type="button"
+                  onClick={loadOverview}
+                  disabled={loading}
+                  className="text-xs font-medium text-slate-500 hover:text-slate-900"
+                >
+                  Làm mới
+                </button>
+              </div>
+              <div className="mt-3 grid gap-2">
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('students')}
+                  className="min-h-[38px] w-full rounded-md bg-[#0F2942] px-3 py-2 text-left text-xs font-medium text-white hover:bg-[#163A5C]"
+                >
+                  + Tiếp nhận học viên mới
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('billing')}
+                  className="min-h-[38px] w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-left text-xs font-medium text-slate-800 hover:bg-slate-50"
+                >
+                  Thu học phí & Sổ quỹ tháng {currentMonth}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('classes')}
+                  className="min-h-[38px] w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-left text-xs font-medium text-slate-800 hover:bg-slate-50"
+                >
+                  + Mở lớp tập mới
+                </button>
+              </div>
+            </section>
+          )}
+
+          {/* Belt Distribution */}
+          <section className="rounded-lg border border-slate-200 bg-white">
+            <div className="border-b border-slate-200 px-4 py-3">
+              <h2 className="text-sm font-semibold text-slate-900">
+                Cấp đai học viên
+              </h2>
+            </div>
+            {studentStats.beltDistribution.length === 0 ? (
+              <p className="p-4 text-xs text-slate-500">Chưa có dữ liệu.</p>
+            ) : (
+              <ul className="divide-y divide-slate-100 px-4 py-1 text-xs">
+                {studentStats.beltDistribution.slice(0, 6).map((belt) => (
+                  <li
+                    key={belt.name}
+                    className="flex items-center justify-between py-2.5"
+                  >
+                    <span className="inline-flex items-center gap-2 text-slate-700">
+                      <span
+                        className="h-2.5 w-2.5 rounded-full border border-slate-300"
+                        style={{ backgroundColor: belt.colorHex }}
+                        aria-hidden="true"
+                      />
+                      {belt.name}
+                    </span>
+                    <span className="font-semibold tabular-nums text-slate-900">
+                      {belt.count} ({belt.percent}%)
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          {/* Recent Activity */}
+          {isAdmin && (
+            <section className="rounded-lg border border-slate-200 bg-white">
+              <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+                <h2 className="text-sm font-semibold text-slate-900">
+                  Thao tác gần đây
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('audit')}
+                  className="text-xs font-medium text-[#0F2942] hover:underline"
+                >
+                  Tất cả
+                </button>
+              </div>
+              {recentLogs.length === 0 ? (
+                <p className="p-4 text-xs text-slate-500">Chưa có dữ liệu.</p>
+              ) : (
+                <ul className="divide-y divide-slate-100 px-4 py-1 text-xs">
+                  {recentLogs.map((log) => (
+                    <li key={log.id} className="py-2.5">
+                      <p className="font-medium text-slate-800">
+                        {formatAuditActionVn(log.action)}
+                      </p>
+                      <p className="mt-0.5 tabular-nums text-[11px] text-slate-500">
+                        {log.actor?.fullName
+                          ? log.actor.fullName.replace(/\s*\(Dev\)\s*$/i, '').trim()
+                          : 'Hệ thống'}{' '}
+                        · {formatDateTimeVn(log.createdAt)}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
+        </div>
       </div>
     </div>
   );

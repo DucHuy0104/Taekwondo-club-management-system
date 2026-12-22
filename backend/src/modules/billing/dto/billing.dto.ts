@@ -104,6 +104,12 @@ export class CreateInvoiceDto {
   })
   billingPeriod!: string;
 
+  @ApiPropertyOptional({ example: 'Võ phục Dobok size M / Phí thi lên đai' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255, { message: 'Nội dung diễn giải tối đa 255 ký tự.' })
+  note?: string;
+
   @ApiProperty({ example: 500000 })
   @IsInt({ message: 'Học phí phải là số nguyên (VND).' })
   @Min(0, { message: 'Học phí không được nhỏ hơn 0.' })

@@ -101,11 +101,11 @@ describe('ClassesService (UC-03, FR-10..12, BR-06, BR-09, TC-13, TC-14)', () => 
     ).rejects.toThrow(BadRequestException);
   });
 
-  it('TC-13 / AC-03.1 / BR-09: puts student into Waiting List when class reaches maxCapacity', async () => {
+  it('CR-02 / BR-09: enrolls student directly regardless of current class headcount (unlimited capacity)', async () => {
     prisma.trainingClass.findUnique.mockResolvedValue({
       id: 'cls-1',
       branchId: 'branch-1',
-      maxCapacity: 20,
+      maxCapacity: 0,
       status: ClassStatus.open,
     });
     prisma.student.findUnique.mockResolvedValue({
@@ -114,14 +114,9 @@ describe('ClassesService (UC-03, FR-10..12, BR-06, BR-09, TC-13, TC-14)', () => 
       status: 'active',
     });
     prisma.enrollment.findFirst.mockResolvedValue(null);
-    prisma.enrollment.count.mockResolvedValue(20);
-    prisma.waitingList.findFirst
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce({ priorityOrder: 2 });
-    prisma.waitingList.create.mockResolvedValue({
-      id: 'wl-3',
-      priorityOrder: 3,
-      status: WaitingListStatus.waiting,
+    prisma.enrollment.create.mockResolvedValue({
+      id: 'en-21',
+      status: EnrollmentStatus.active,
       student: { id: 'st-21', studentCode: 'VS-021', fullName: 'Phạm Anh D' },
     });
 
@@ -132,17 +127,55 @@ describe('ClassesService (UC-03, FR-10..12, BR-06, BR-09, TC-13, TC-14)', () => 
       '127.0.0.1',
     );
 
-    expect(res.outcome).toBe('waitlisted');
-    expect(prisma.enrollment.create).not.toHaveBeenCalled();
-    expect(prisma.waitingList.create).toHaveBeenCalledWith(
+    expect(res.outcome).toBe('enrolled');
+    expect(prisma.waitingList.create).not.toHaveBeenCalled();
+    expect(prisma.enrollment.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           classId: 'cls-1',
           studentId: 'st-21',
-          priorityOrder: 3,
+          status: EnrollmentStatus.active,
         }),
       }),
     );
+    expect(auditService.log).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'STUDENT_ENROLLED' }),
+    );
+  });
+
+  it('TC-13 / BR-09 / CR-02: puts student into Waiting List when limited class (maxCapacity > 0) is full', async () => {
+    prisma.trainingClass.findUnique.mockResolvedValue({
+      id: 'cls-limited',
+      branchId: 'branch-1',
+      maxCapacity: 20,
+      status: ClassStatus.open,
+    });
+    prisma.student.findUnique.mockResolvedValue({
+      id: 'st-22',
+      branchId: 'branch-1',
+      status: 'active',
+    });
+    prisma.enrollment.findFirst.mockResolvedValue(null);
+    prisma.enrollment.count.mockResolvedValue(20);
+    prisma.waitingList.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ priorityOrder: 1 });
+    prisma.waitingList.create.mockResolvedValue({
+      id: 'wl-2',
+      priorityOrder: 2,
+      status: WaitingListStatus.waiting,
+      student: { id: 'st-22', studentCode: 'VS-022', fullName: 'Lê Văn E' },
+    });
+
+    const res = await service.enrollStudent(
+      'cls-limited',
+      { studentId: 'st-22' },
+      adminActor,
+      '127.0.0.1',
+    );
+
+    expect(res.outcome).toBe('waitlisted');
+    expect(prisma.waitingList.create).toHaveBeenCalled();
     expect(auditService.log).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'STUDENT_WAITLISTED' }),
     );

@@ -5,7 +5,13 @@ import {
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { Prisma, StudentStatus } from '@prisma/client';
+import {
+  EnrollmentStatus,
+  Prisma,
+  RecordStatus,
+  StudentStatus,
+  WaitingListStatus,
+} from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -301,7 +307,7 @@ export class StudentsService {
     };
   }
 
-  // Soft-delete only (BR-05): archive student record without hard deletion
+  // Soft-delete only (BR-05): archive student, drop active enrollments & deactivate subscriptions atomically
   async archive(
     id: string,
     actor: AuthenticatedUser,
@@ -317,10 +323,31 @@ export class StudentsService {
     }
     this.assertCanManageBranch(existing.branchId, actor);
 
-    const archived = await this.prisma.student.update({
-      where: { id },
-      data: { status: StudentStatus.archived },
-    });
+    const { archived, droppedEnrollmentsCount, deactivatedSubscriptionsCount } =
+      await this.prisma.$transaction(async (tx) => {
+        const archivedStudent = await tx.student.update({
+          where: { id },
+          data: { status: StudentStatus.archived },
+        });
+        const droppedEnrollments = await tx.enrollment.updateMany({
+          where: { studentId: id, status: EnrollmentStatus.active },
+          data: { status: EnrollmentStatus.dropped },
+        });
+        await tx.waitingList.updateMany({
+          where: { studentId: id, status: WaitingListStatus.waiting },
+          data: { status: WaitingListStatus.cancelled },
+        });
+        const deactivatedSubs = await tx.studentSubscription.updateMany({
+          where: { studentId: id, status: RecordStatus.active },
+          data: { status: RecordStatus.inactive },
+        });
+
+        return {
+          archived: archivedStudent,
+          droppedEnrollmentsCount: droppedEnrollments.count,
+          deactivatedSubscriptionsCount: deactivatedSubs.count,
+        };
+      });
 
     await this.auditService.log({
       actorId: actor.userId,
@@ -329,7 +356,11 @@ export class StudentsService {
       entityType: 'student',
       entityId: id,
       beforeData: { status: existing.status },
-      afterData: { status: archived.status },
+      afterData: {
+        status: archived.status,
+        droppedEnrollmentsCount,
+        deactivatedSubscriptionsCount,
+      },
       ipAddress: ipAddress ?? null,
     });
 
@@ -337,7 +368,12 @@ export class StudentsService {
       id: archived.id,
       studentCode: archived.studentCode,
       status: archived.status,
-      message: 'Đã lưu trữ hồ sơ võ sinh (không xóa khỏi lịch sử).',
+      droppedEnrollmentsCount,
+      deactivatedSubscriptionsCount,
+      message:
+        droppedEnrollmentsCount > 0 || deactivatedSubscriptionsCount > 0
+          ? `Đã lưu trữ hồ sơ (đồng thời rút khỏi ${droppedEnrollmentsCount} lớp và ngừng ${deactivatedSubscriptionsCount} gói học đang áp dụng).`
+          : 'Đã lưu trữ hồ sơ võ sinh (không xóa khỏi lịch sử).',
     };
   }
 

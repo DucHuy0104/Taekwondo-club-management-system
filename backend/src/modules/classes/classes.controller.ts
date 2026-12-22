@@ -115,7 +115,7 @@ export class ClassesController {
   @HttpCode(HttpStatus.OK)
   @Roles(RoleCode.ADMIN)
   @ApiOperation({
-    summary: 'Ghi danh võ sinh vào lớp (tự động vào Waiting List nếu đủ sĩ số - BR-09)',
+    summary: 'Ghi danh võ sinh vào lớp (sức chứa không giới hạn - CR-02, BR-09)',
   })
   enrollStudent(
     @Param('id', ParseUUIDPipe) id: string,

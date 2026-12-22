@@ -526,6 +526,7 @@ model Invoice {
   familyAccountId String?       @map("family_account_id") @db.Uuid
   invoiceType     InvoiceType   @map("invoice_type")
   billingPeriod   String?       @map("billing_period") @db.VarChar(16)
+  note            String?       @db.VarChar(255)
   subtotalVnd     BigInt        @map("subtotal_vnd")
   discountVnd     BigInt        @default(0) @map("discount_vnd")
   finalAmountVnd  BigInt        @map("final_amount_vnd")
