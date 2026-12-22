@@ -175,6 +175,23 @@ export class UsersService {
       });
     }
 
+    if (userId === actor.userId) {
+      if (dto.status && dto.status !== 'active') {
+        throw new BadRequestException({
+          code: 'CANNOT_LOCK_SELF',
+          message: 'Bạn không thể tự khóa hoặc vô hiệu hóa chính tài khoản của mình.',
+          details: [],
+        });
+      }
+      if (dto.roles && !dto.roles.includes(RoleCode.ADMIN)) {
+        throw new BadRequestException({
+          code: 'CANNOT_REMOVE_OWN_ADMIN_ROLE',
+          message: 'Bạn không thể tự gỡ quyền Quản trị viên của chính mình.',
+          details: [],
+        });
+      }
+    }
+
     const beforeData = {
       fullName: existing.fullName,
       status: existing.status,

@@ -1,7 +1,7 @@
 'use client';
 
 import { FormEvent, useCallback, useEffect, useState } from 'react';
-import { ApiError } from '@/shared/api/client';
+import { formatApiError } from '@/shared/api/client';
 import { formatDateVn } from '@/shared/utils/format';
 import {
   BranchOption,
@@ -19,6 +19,7 @@ import {
   fetchInstructors,
   generateClassSessions,
   InstructorItem,
+  promoteWaitingListEntry,
   RosterResponse,
   TrainingClassItem,
   transferStudentClass,
@@ -53,6 +54,7 @@ export function ClassesPanel({ canManage }: ClassesPanelProps) {
   const [classes, setClasses] = useState<TrainingClassItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ type: 'success' | 'warning'; text: string } | null>(null);
 
@@ -71,46 +73,68 @@ export function ClassesPanel({ canManage }: ClassesPanelProps) {
   const [enrollStudentId, setEnrollStudentId] = useState('');
   const [transferTargetByStudent, setTransferTargetByStudent] = useState<Record<string, string>>({});
 
-  const loadBase = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const [catRes, instRes, clsRes, stRes] = await Promise.all([
-        fetchStudentCatalog(),
-        fetchInstructors(),
-        fetchClasses(search.trim() || undefined),
-        fetchStudents(),
-      ]);
-      setBranches(catRes.branches);
-      setInstructors(instRes.items);
-      setClasses(clsRes.items);
-      setStudents(stRes.items.filter((s) => s.status !== 'archived'));
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(search.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [search]);
 
-      if (!branchId && catRes.branches[0]) {
-        setBranchId(catRes.branches[0].id);
-      }
-      if (schedules.length === 0 && instRes.items[0]) {
-        setSchedules([
-          {
-            dayOfWeek: 2,
-            startTime: '17:30',
-            endTime: '19:00',
-            roomName: 'Sân tập 1',
-            instructorId: instRes.items[0].id,
-          },
-        ]);
-      }
+  // Load static reference options once so changing form fields never re-fetches
+  useEffect(() => {
+    let active = true;
+    Promise.all([fetchStudentCatalog(), fetchInstructors(), fetchStudents()])
+      .then(([catRes, instRes, stRes]) => {
+        if (!active) return;
+        setBranches(catRes.branches);
+        setInstructors(instRes.items);
+        setStudents(
+          stRes.items.filter(
+            (s) => s.status === 'active' || s.status === 'trial' || s.status === 'on_hold',
+          ),
+        );
+        if (catRes.branches[0]) {
+          setBranchId((prev) => prev || catRes.branches[0].id);
+        }
+        if (instRes.items[0]) {
+          setSchedules((prev) =>
+            prev.length > 0
+              ? prev
+              : [
+                  {
+                    dayOfWeek: 2,
+                    startTime: '17:30',
+                    endTime: '19:00',
+                    roomName: 'Sân tập 1',
+                    instructorId: instRes.items[0].id,
+                  },
+                ],
+          );
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setError(formatApiError(err, 'Không thể tải danh mục chi nhánh và huấn luyện viên.'));
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const loadClasses = useCallback(async () => {
+    setLoading(true);
+    try {
+      const clsRes = await fetchClasses(debouncedSearch || undefined);
+      setClasses(clsRes.items);
     } catch (err) {
-      const apiErr = err as ApiError;
-      setError(apiErr?.message || 'Không thể tải danh sách lớp học.');
+      setError(formatApiError(err, 'Không thể tải danh sách lớp học.'));
     } finally {
       setLoading(false);
     }
-  }, [branchId, schedules.length, search]);
+  }, [debouncedSearch]);
 
   useEffect(() => {
-    void loadBase();
-  }, [loadBase]);
+    void loadClasses();
+  }, [loadClasses]);
 
   const loadSelectedClass = useCallback(async (classId: string) => {
     setError(null);
@@ -122,8 +146,7 @@ export function ClassesPanel({ canManage }: ClassesPanelProps) {
       setRoster(rosterRes);
       setSessions(sessionsRes.items);
     } catch (err) {
-      const apiErr = err as ApiError;
-      setError(apiErr?.message || 'Không thể tải chi tiết lớp học.');
+      setError(formatApiError(err, 'Không thể tải chi tiết lớp học.'));
     }
   }, []);
 
@@ -147,6 +170,23 @@ export function ClassesPanel({ canManage }: ClassesPanelProps) {
     ]);
   }
 
+  function removeScheduleSlot(index: number) {
+    setSchedules((prev) => prev.filter((_, i) => i !== index));
+  }
+
+  async function handlePromoteWaiting(entryId: string) {
+    if (!selectedClassId) return;
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await promoteWaitingListEntry(selectedClassId, entryId);
+      setNotice({ type: 'success', text: res.message });
+      await Promise.all([loadClasses(), loadSelectedClass(selectedClassId)]);
+    } catch (err) {
+      setError(formatApiError(err, 'Không thể đưa võ sinh từ danh sách chờ vào lớp.'));
+    }
+  }
+
   async function handleCreateClass(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError(null);
@@ -166,11 +206,10 @@ export function ClassesPanel({ canManage }: ClassesPanelProps) {
       setClassName('');
       setTargetGroup('');
       setShowCreateForm(false);
-      await loadBase();
+      await loadClasses();
       setSelectedClassId(created.id);
     } catch (err) {
-      const apiErr = err as ApiError;
-      setError(apiErr?.message || 'Không thể tạo lớp học.');
+      setError(formatApiError(err, 'Không thể tạo lớp học.'));
     } finally {
       setSubmitting(false);
     }
@@ -188,10 +227,9 @@ export function ClassesPanel({ canManage }: ClassesPanelProps) {
         text: res.message,
       });
       setEnrollStudentId('');
-      await Promise.all([loadBase(), loadSelectedClass(selectedClassId)]);
+      await Promise.all([loadClasses(), loadSelectedClass(selectedClassId)]);
     } catch (err) {
-      const apiErr = err as ApiError;
-      setError(apiErr?.message || 'Ghi danh thất bại.');
+      setError(formatApiError(err, 'Ghi danh thất bại.'));
     }
   }
 
@@ -208,10 +246,9 @@ export function ClassesPanel({ canManage }: ClassesPanelProps) {
         reason: 'Chuyển lớp từ màn hình quản trị',
       });
       setNotice({ type: 'success', text: res.message });
-      await Promise.all([loadBase(), loadSelectedClass(selectedClassId)]);
+      await Promise.all([loadClasses(), loadSelectedClass(selectedClassId)]);
     } catch (err) {
-      const apiErr = err as ApiError;
-      setError(apiErr?.message || 'Chuyển lớp thất bại.');
+      setError(formatApiError(err, 'Chuyển lớp thất bại.'));
     }
   }
 
@@ -228,8 +265,7 @@ export function ClassesPanel({ canManage }: ClassesPanelProps) {
       setNotice({ type: 'success', text: res.message });
       await loadSelectedClass(selectedClassId);
     } catch (err) {
-      const apiErr = err as ApiError;
-      setError(apiErr?.message || 'Không thể sinh lịch buổi học.');
+      setError(formatApiError(err, 'Không thể sinh lịch buổi học.'));
     }
   }
 
@@ -373,7 +409,7 @@ export function ClassesPanel({ canManage }: ClassesPanelProps) {
             </div>
 
             {schedules.map((slot, idx) => (
-              <div key={idx} className="grid gap-2 sm:grid-cols-5">
+              <div key={idx} className="grid gap-2 sm:grid-cols-6">
                 <select
                   aria-label={`Thứ ca ${idx + 1}`}
                   value={slot.dayOfWeek}
@@ -446,6 +482,14 @@ export function ClassesPanel({ canManage }: ClassesPanelProps) {
                   placeholder="Phòng / sân"
                   className="rounded-lg border border-slate-300 bg-white px-2 py-2 text-sm"
                 />
+                <button
+                  type="button"
+                  onClick={() => removeScheduleSlot(idx)}
+                  disabled={schedules.length <= 1}
+                  className="rounded-lg border border-slate-300 bg-white px-2 py-2 text-xs font-medium text-slate-600 hover:border-red-300 hover:text-red-700 disabled:opacity-40"
+                >
+                  Xóa ca
+                </button>
               </div>
             ))}
           </div>
@@ -658,13 +702,24 @@ export function ClassesPanel({ canManage }: ClassesPanelProps) {
               ) : (
                 <ul className="mt-2 divide-y divide-amber-100 text-sm">
                   {roster.waitingList.map((wl) => (
-                    <li key={wl.id} className="flex items-center justify-between py-2">
-                      <span className="font-medium text-slate-900">
-                        #{wl.priorityOrder} — {wl.student.fullName}
-                      </span>
-                      <span className="font-mono text-xs text-slate-600">
-                        {wl.student.studentCode}
-                      </span>
+                    <li key={wl.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                      <div>
+                        <span className="font-medium text-slate-900">
+                          #{wl.priorityOrder} — {wl.student.fullName}
+                        </span>
+                        <span className="ml-2 font-mono text-xs text-slate-600">
+                          {wl.student.studentCode}
+                        </span>
+                      </div>
+                      {canManage && roster.enrollments.length < roster.class.maxCapacity && (
+                        <button
+                          type="button"
+                          onClick={() => void handlePromoteWaiting(wl.id)}
+                          className="rounded bg-emerald-700 px-2.5 py-1 text-xs font-medium text-white hover:bg-emerald-800"
+                        >
+                          Đưa vào lớp
+                        </button>
+                      )}
                     </li>
                   ))}
                 </ul>
