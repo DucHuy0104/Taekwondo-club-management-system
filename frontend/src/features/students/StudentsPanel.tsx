@@ -121,7 +121,7 @@ export function StudentsPanel({ canManage }: StudentsPanelProps) {
   async function handleArchive(student: StudentItem) {
     if (
       !window.confirm(
-        `Lưu trữ hồ sơ võ sinh "${student.fullName}"? Hồ sơ vẫn được giữ trong lịch sử (BR-05).`,
+        `Lưu trữ hồ sơ võ sinh "${student.fullName}"? Hồ sơ vẫn được giữ lại trong lịch sử.`,
       )
     ) {
       return;
@@ -329,7 +329,7 @@ export function StudentsPanel({ canManage }: StudentsPanelProps) {
                   className="mt-1 h-4 w-4"
                 />
                 <span>
-                  <strong>Xác nhận đồng ý của phụ huynh/người giám hộ (BR-04):</strong>{' '}
+                  <strong>Xác nhận đồng ý của phụ huynh/người giám hộ:</strong>{' '}
                   Võ sinh dưới {minAge} tuổi cần sự đồng ý của phụ huynh để kích hoạt hồ sơ
                   và lưu trữ dữ liệu theo quy định bảo vệ trẻ em.
                 </span>

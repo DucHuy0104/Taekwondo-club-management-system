@@ -25,6 +25,15 @@ import {
 } from './api';
 import { formatDayOfWeekVn, getCapacitySummary } from './class-utils';
 
+const STUDENT_STATUS_LABELS: Record<string, string> = {
+  pending: 'Chờ duyệt',
+  trial: 'Tập thử',
+  active: 'Đang học',
+  on_hold: 'Bảo lưu',
+  locked: 'Đang khóa',
+  archived: 'Đã lưu trữ',
+};
+
 interface ClassesPanelProps {
   canManage: boolean;
 }
@@ -564,7 +573,8 @@ export function ClassesPanel({ canManage }: ClassesPanelProps) {
                 <option value="">-- Chọn võ sinh để ghi danh vào lớp --</option>
                 {students.map((st) => (
                   <option key={st.id} value={st.id}>
-                    {st.studentCode} — {st.fullName} ({st.status})
+                    {st.studentCode} — {st.fullName} (
+                    {STUDENT_STATUS_LABELS[st.status] || st.status})
                   </option>
                 ))}
               </select>
