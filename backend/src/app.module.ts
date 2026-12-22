@@ -4,6 +4,7 @@ import { PrismaModule } from './prisma/prisma.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { HealthModule } from './modules/health/health.module';
 import { IdentityAccessModule } from './modules/identity-access/identity-access.module';
+import { StudentsModule } from './modules/students/students.module';
 
 @Module({
   imports: [
@@ -14,6 +15,7 @@ import { IdentityAccessModule } from './modules/identity-access/identity-access.
     PrismaModule,
     AuditModule,
     IdentityAccessModule,
+    StudentsModule,
     HealthModule,
   ],
 })

@@ -223,5 +223,17 @@ describe('Auth, RBAC & Audit HTTP Integration (UC-01, TC-08, TC-10, TC-12)', () 
       .set('Authorization', `Bearer ${token}`);
     expect(auditRes.status).toBe(403);
     expect(auditRes.body.code).toBe('INSUFFICIENT_PERMISSION');
+
+    const createStudentRes = await request(app.getHttpServer())
+      .post('/api/v1/students')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        branchId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        fullName: 'Võ sinh Test',
+        dateOfBirth: '2014-01-01',
+        gender: 'male',
+      });
+    expect(createStudentRes.status).toBe(403);
+    expect(createStudentRes.body.code).toBe('INSUFFICIENT_PERMISSION');
   });
 });

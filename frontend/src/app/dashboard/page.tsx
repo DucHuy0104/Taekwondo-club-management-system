@@ -14,8 +14,9 @@ import {
   logout,
   UserListItem,
 } from '@/features/auth/api';
+import { StudentsPanel } from '@/features/students/StudentsPanel';
 
-type TabKey = 'overview' | 'users' | 'audit';
+type TabKey = 'overview' | 'students' | 'users' | 'audit';
 
 export default function DashboardPage() {
   const router = useRouter();
@@ -28,6 +29,9 @@ export default function DashboardPage() {
   const [tabLoading, setTabLoading] = useState(false);
 
   const isAdmin = user?.roles.includes('ADMIN') ?? false;
+  const canManageStudents =
+    (user?.roles.includes('ADMIN') || user?.roles.includes('RECEPTIONIST')) ??
+    false;
 
   useEffect(() => {
     let active = true;
@@ -125,6 +129,17 @@ export default function DashboardPage() {
         >
           {vi.dashboard.tabOverview}
         </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('students')}
+          className={`min-h-[44px] rounded-lg px-4 py-2 text-sm font-medium ${
+            activeTab === 'students'
+              ? 'bg-blue-700 text-white'
+              : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+          }`}
+        >
+          {vi.dashboard.tabStudents}
+        </button>
         {isAdmin && (
           <>
             <button
@@ -186,6 +201,10 @@ export default function DashboardPage() {
               </p>
             </div>
           </div>
+        )}
+
+        {activeTab === 'students' && (
+          <StudentsPanel canManage={canManageStudents} />
         )}
 
         {activeTab === 'users' && (

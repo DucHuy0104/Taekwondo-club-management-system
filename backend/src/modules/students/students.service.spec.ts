@@ -1,0 +1,188 @@
+import {
+  ForbiddenException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
+import { Gender, StudentStatus } from '@prisma/client';
+import { PrismaService } from '../../prisma/prisma.service';
+import { AuditService } from '../audit/audit.service';
+import {
+  AuthenticatedUser,
+  RoleCode,
+} from '../identity-access/constants/roles.enum';
+import { StudentsService } from './students.service';
+
+describe('StudentsService (UC-02, BR-04, BR-05, TC-01, TC-09, TC-11)', () => {
+  let service: StudentsService;
+  let prisma: {
+    systemSetting: { findFirst: jest.Mock };
+    beltRank: { findUnique: jest.Mock; findMany: jest.Mock };
+    branch: { findMany: jest.Mock };
+    student: {
+      create: jest.Mock;
+      findUnique: jest.Mock;
+      update: jest.Mock;
+      findMany: jest.Mock;
+      count: jest.Mock;
+    };
+    enrollment: { findFirst: jest.Mock };
+  };
+  let auditService: { log: jest.Mock };
+
+  const receptionistActor: AuthenticatedUser = {
+    userId: 'rec-1',
+    email: 'letan@taekwondo.local',
+    phone: null,
+    fullName: 'Lễ tân',
+    roles: [RoleCode.RECEPTIONIST],
+    branchIds: ['branch-1'],
+  };
+
+  const parentActor: AuthenticatedUser = {
+    userId: 'parent-1',
+    email: 'parent1@taekwondo.local',
+    phone: null,
+    fullName: 'Phụ huynh 1',
+    roles: [RoleCode.PARENT],
+    branchIds: ['branch-1'],
+  };
+
+  beforeEach(() => {
+    prisma = {
+      systemSetting: {
+        findFirst: jest.fn().mockResolvedValue({
+          key: 'min_independent_student_age',
+          value: '16',
+        }),
+      },
+      beltRank: {
+        findUnique: jest.fn().mockResolvedValue({ id: 'belt-white' }),
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      branch: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      student: {
+        create: jest.fn(),
+        findUnique: jest.fn(),
+        update: jest.fn(),
+        findMany: jest.fn(),
+        count: jest.fn(),
+      },
+      enrollment: {
+        findFirst: jest.fn(),
+      },
+    };
+
+    auditService = {
+      log: jest.fn().mockResolvedValue({ id: 'audit-1' }),
+    };
+
+    service = new StudentsService(
+      prisma as unknown as PrismaService,
+      auditService as unknown as AuditService,
+    );
+  });
+
+  it('TC-01 / AC-02.1: blocks activating student under 16 without guardian consent (422 CONSENT_REQUIRED)', async () => {
+    const childDob = new Date();
+    childDob.setUTCFullYear(childDob.getUTCFullYear() - 10);
+
+    await expect(
+      service.create(
+        {
+          branchId: 'branch-1',
+          fullName: 'Lê Minh B',
+          dateOfBirth: childDob.toISOString().slice(0, 10),
+          gender: Gender.male,
+          status: StudentStatus.active,
+          guardianConsentConfirmed: false,
+        },
+        receptionistActor,
+      ),
+    ).rejects.toThrow(UnprocessableEntityException);
+
+    expect(prisma.student.create).not.toHaveBeenCalled();
+  });
+
+  it('AC-02.2: allows activating student aged exactly 16 without guardian consent and logs audit', async () => {
+    const teenDob = new Date();
+    teenDob.setUTCFullYear(teenDob.getUTCFullYear() - 16);
+    teenDob.setUTCDate(teenDob.getUTCDate() - 1);
+
+    prisma.student.create.mockResolvedValue({
+      id: 'st-16',
+      branchId: 'branch-1',
+      studentCode: 'VS-20261222-ABCD',
+      fullName: 'Trần Quốc C',
+      dateOfBirth: teenDob,
+      gender: Gender.male,
+      consentGuardianAt: null,
+      status: StudentStatus.active,
+    });
+
+    const created = await service.create(
+      {
+        branchId: 'branch-1',
+        fullName: 'Trần Quốc C',
+        dateOfBirth: teenDob.toISOString().slice(0, 10),
+        gender: Gender.male,
+        status: StudentStatus.active,
+      },
+      receptionistActor,
+      '127.0.0.1',
+    );
+
+    expect(created.status).toBe(StudentStatus.active);
+    expect(created.age).toBe(16);
+    expect(auditService.log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'STUDENT_CREATED',
+        entityType: 'student',
+        entityId: 'st-16',
+      }),
+    );
+  });
+
+  it('TC-09: blocks Parent IDOR attempt to view another family student (403 SCOPE_FORBIDDEN)', async () => {
+    prisma.student.findUnique.mockResolvedValue({
+      id: 'st-other',
+      branchId: 'branch-1',
+      userId: null,
+      dateOfBirth: new Date('2015-01-01'),
+      familyAccount: {
+        id: 'fam-other',
+        userId: 'parent-2',
+        guardianName: 'Phụ huynh 2',
+        phone: '0909999999',
+      },
+    });
+
+    await expect(service.findOne('st-other', parentActor)).rejects.toThrow(
+      ForbiddenException,
+    );
+  });
+
+  it('TC-11 / BR-05: archives student (soft-delete) instead of hard delete and writes audit log', async () => {
+    prisma.student.findUnique.mockResolvedValue({
+      id: 'st-1',
+      studentCode: 'VS-20261222-0001',
+      status: StudentStatus.active,
+    });
+    prisma.student.update.mockResolvedValue({
+      id: 'st-1',
+      studentCode: 'VS-20261222-0001',
+      status: StudentStatus.archived,
+    });
+
+    const res = await service.archive('st-1', receptionistActor, '127.0.0.1');
+
+    expect(res.status).toBe(StudentStatus.archived);
+    expect(auditService.log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'STUDENT_ARCHIVED',
+        beforeData: { status: StudentStatus.active },
+        afterData: { status: StudentStatus.archived },
+      }),
+    );
+  });
+});
