@@ -1,0 +1,53 @@
+export interface ApiError {
+  code: string;
+  message: string;
+  details: unknown[];
+}
+
+export const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
+
+async function executeRequest(path: string, init?: RequestInit) {
+  return fetch(`${API_BASE_URL}${path}`, {
+    ...init,
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(init?.headers || {}),
+    },
+  });
+}
+
+export async function apiFetch<T>(
+  path: string,
+  init?: RequestInit,
+  allowRefresh = true,
+): Promise<T> {
+  let response = await executeRequest(path, init);
+
+  if (
+    response.status === 401 &&
+    allowRefresh &&
+    !path.startsWith('/auth/login') &&
+    !path.startsWith('/auth/refresh')
+  ) {
+    const refreshRes = await executeRequest('/auth/refresh', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+    if (refreshRes.ok) {
+      response = await executeRequest(path, init);
+    }
+  }
+
+  if (!response.ok) {
+    const errorBody = (await response.json().catch(() => ({
+      code: 'UNKNOWN_ERROR',
+      message: 'Không thể kết nối máy chủ.',
+      details: [],
+    }))) as ApiError;
+    throw errorBody;
+  }
+
+  return (await response.json()) as T;
+}

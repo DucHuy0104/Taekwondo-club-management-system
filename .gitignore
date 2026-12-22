@@ -81,6 +81,13 @@ bin/
 obj/
 
 # =========================
+# Local-only Notes & Guides
+# =========================
+Skill_git.md
+work-logs/
+.agents/
+
+# =========================
 # Database, Uploads & Backups
 # =========================
 *.sqlite
