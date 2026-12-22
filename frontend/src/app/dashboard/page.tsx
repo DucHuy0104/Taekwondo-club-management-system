@@ -15,8 +15,9 @@ import {
   UserListItem,
 } from '@/features/auth/api';
 import { StudentsPanel } from '@/features/students/StudentsPanel';
+import { ClassesPanel } from '@/features/classes/ClassesPanel';
 
-type TabKey = 'overview' | 'students' | 'users' | 'audit';
+type TabKey = 'overview' | 'students' | 'classes' | 'users' | 'audit';
 
 export default function DashboardPage() {
   const router = useRouter();
@@ -140,6 +141,17 @@ export default function DashboardPage() {
         >
           {vi.dashboard.tabStudents}
         </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('classes')}
+          className={`min-h-[44px] rounded-lg px-4 py-2 text-sm font-medium ${
+            activeTab === 'classes'
+              ? 'bg-blue-700 text-white'
+              : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+          }`}
+        >
+          {vi.dashboard.tabClasses}
+        </button>
         {isAdmin && (
           <>
             <button
@@ -205,6 +217,10 @@ export default function DashboardPage() {
 
         {activeTab === 'students' && (
           <StudentsPanel canManage={canManageStudents} />
+        )}
+
+        {activeTab === 'classes' && (
+          <ClassesPanel canManage={canManageStudents} />
         )}
 
         {activeTab === 'users' && (

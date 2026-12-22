@@ -235,5 +235,28 @@ describe('Auth, RBAC & Audit HTTP Integration (UC-01, TC-08, TC-10, TC-12)', () 
       });
     expect(createStudentRes.status).toBe(403);
     expect(createStudentRes.body.code).toBe('INSUFFICIENT_PERMISSION');
+
+    const createClassRes = await request(app.getHttpServer())
+      .post('/api/v1/classes')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        branchId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        name: 'Lớp Test RBAC',
+        maxCapacity: 15,
+      });
+    expect(createClassRes.status).toBe(403);
+    expect(createClassRes.body.code).toBe('INSUFFICIENT_PERMISSION');
+
+    const createInstructorRes = await request(app.getHttpServer())
+      .post('/api/v1/classes/instructors')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        branchId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        fullName: 'HLV Test',
+        email: 'hlv.rbac@taekwondo.local',
+        password: 'Password@123',
+      });
+    expect(createInstructorRes.status).toBe(403);
+    expect(createInstructorRes.body.code).toBe('INSUFFICIENT_PERMISSION');
   });
 });
