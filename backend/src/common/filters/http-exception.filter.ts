@@ -4,8 +4,9 @@ import {
   ExceptionFilter,
   HttpException,
   HttpStatus,
+  Logger,
 } from '@nestjs/common';
-import { Response } from 'express';
+import { Request, Response } from 'express';
 
 interface ErrorResponseBody {
   code: string;
@@ -15,8 +16,11 @@ interface ErrorResponseBody {
 
 @Catch()
 export class GlobalHttpExceptionFilter implements ExceptionFilter {
+  private readonly logger = new Logger(GlobalHttpExceptionFilter.name);
+
   catch(exception: unknown, host: ArgumentsHost) {
     const ctx = host.switchToHttp();
+    const request = ctx.getRequest<Request>();
     const response = ctx.getResponse<Response>();
 
     let status = HttpStatus.INTERNAL_SERVER_ERROR;
@@ -58,6 +62,12 @@ export class GlobalHttpExceptionFilter implements ExceptionFilter {
               : [],
         };
       }
+    } else {
+      const errMessage =
+        exception instanceof Error ? exception.message : String(exception);
+      this.logger.error(
+        `Unhandled error on ${request?.method ?? 'UNKNOWN'} ${request?.url ?? ''}: ${errMessage}`,
+      );
     }
 
     response.status(status).json(body);

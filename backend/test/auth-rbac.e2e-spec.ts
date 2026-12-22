@@ -27,16 +27,16 @@ interface MockUserRecord {
 describe('Auth, RBAC & Audit HTTP Integration (UC-01, TC-08, TC-10, TC-12)', () => {
   let app: INestApplication;
   let adminUser: MockUserRecord;
-  let accountantUser: MockUserRecord;
+  let instructorUser: MockUserRecord;
   const auditStore: Array<Record<string, unknown>> = [];
 
   beforeAll(async () => {
     const adminHash = await bcrypt.hash('Admin@123456', 4);
-    const accHash = await bcrypt.hash('Acc@123456', 4);
+    const instHash = await bcrypt.hash('Inst@123456', 4);
 
     adminUser = {
       id: '11111111-1111-4111-8111-111111111111',
-      fullName: 'Admin CLB',
+      fullName: 'Chủ CLB (Admin)',
       email: 'admin@taekwondo.local',
       phone: '0900000001',
       passwordHash: adminHash,
@@ -52,19 +52,19 @@ describe('Auth, RBAC & Audit HTTP Integration (UC-01, TC-08, TC-10, TC-12)', () 
       ],
     };
 
-    accountantUser = {
+    instructorUser = {
       id: '22222222-2222-4222-8222-222222222222',
-      fullName: 'Kế toán CLB',
-      email: 'accountant@taekwondo.local',
+      fullName: 'Huấn luyện viên CLB',
+      email: 'hlv@taekwondo.local',
       phone: '0900000002',
-      passwordHash: accHash,
+      passwordHash: instHash,
       status: 'active',
       createdAt: new Date(),
       updatedAt: new Date(),
       userRoles: [
         {
           branchId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-          role: { id: 'r-acc', code: RoleCode.ACCOUNTANT, name: 'Kế toán' },
+          role: { id: 'r-inst', code: RoleCode.INSTRUCTOR, name: 'Huấn luyện viên' },
           branch: null,
         },
       ],
@@ -72,7 +72,7 @@ describe('Auth, RBAC & Audit HTTP Integration (UC-01, TC-08, TC-10, TC-12)', () 
 
     const usersById = new Map<string, MockUserRecord>([
       [adminUser.id, adminUser],
-      [accountantUser.id, accountantUser],
+      [instructorUser.id, instructorUser],
     ]);
 
     const mockPrisma = {
@@ -204,10 +204,10 @@ describe('Auth, RBAC & Audit HTTP Integration (UC-01, TC-08, TC-10, TC-12)', () 
     expect(auditRes.body.items[0].action).toBe('AUTH_LOGIN');
   });
 
-  it('Non-Admin (ACCOUNTANT) is blocked with 403 INSUFFICIENT_PERMISSION on /users and /audit-logs (BR-07, BR-08)', async () => {
+  it('Non-Admin (INSTRUCTOR) is blocked with 403 INSUFFICIENT_PERMISSION on admin/management/accounting endpoints (BR-07, BR-08, CR-01)', async () => {
     const loginRes = await request(app.getHttpServer())
       .post('/api/v1/auth/login')
-      .send({ identifier: 'accountant@taekwondo.local', password: 'Acc@123456' });
+      .send({ identifier: 'hlv@taekwondo.local', password: 'Inst@123456' });
 
     expect(loginRes.status).toBe(200);
     const token = loginRes.body.accessToken as string;
@@ -223,5 +223,53 @@ describe('Auth, RBAC & Audit HTTP Integration (UC-01, TC-08, TC-10, TC-12)', () 
       .set('Authorization', `Bearer ${token}`);
     expect(auditRes.status).toBe(403);
     expect(auditRes.body.code).toBe('INSUFFICIENT_PERMISSION');
+
+    const createStudentRes = await request(app.getHttpServer())
+      .post('/api/v1/students')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        branchId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        fullName: 'Võ sinh Test',
+        dateOfBirth: '2014-01-01',
+        gender: 'male',
+      });
+    expect(createStudentRes.status).toBe(403);
+    expect(createStudentRes.body.code).toBe('INSUFFICIENT_PERMISSION');
+
+    const createClassRes = await request(app.getHttpServer())
+      .post('/api/v1/classes')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        branchId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        name: 'Lớp Test RBAC',
+        maxCapacity: 15,
+      });
+    expect(createClassRes.status).toBe(403);
+    expect(createClassRes.body.code).toBe('INSUFFICIENT_PERMISSION');
+
+    const createInstructorRes = await request(app.getHttpServer())
+      .post('/api/v1/classes/instructors')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        branchId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        fullName: 'HLV Test',
+        email: 'hlv.rbac@taekwondo.local',
+        password: 'Password@123',
+      });
+    expect(createInstructorRes.status).toBe(403);
+    expect(createInstructorRes.body.code).toBe('INSUFFICIENT_PERMISSION');
+
+    const monthlyAccountingRes = await request(app.getHttpServer())
+      .get('/api/v1/billing/accounting/monthly?month=2026-12')
+      .set('Authorization', `Bearer ${token}`);
+    expect(monthlyAccountingRes.status).toBe(403);
+    expect(monthlyAccountingRes.body.code).toBe('INSUFFICIENT_PERMISSION');
+
+    const generateInvoicesRes = await request(app.getHttpServer())
+      .post('/api/v1/billing/invoices/generate-monthly')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ billingPeriod: '2026-12' });
+    expect(generateInvoicesRes.status).toBe(403);
+    expect(generateInvoicesRes.body.code).toBe('INSUFFICIENT_PERMISSION');
   });
 });

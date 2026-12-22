@@ -2,23 +2,57 @@
 
 Hệ thống phần mềm quản lý toàn diện giúp tự động hóa các nghiệp vụ vận hành hằng ngày của Câu lạc bộ Taekwondo — từ quản lý hồ sơ võ sinh, phân lớp, điểm danh, thu học phí định kỳ đến theo dõi tiến độ kỹ thuật, tổ chức thi lên đai, giao tiếp đa kênh với phụ huynh và báo cáo quản trị.
 
-> **Trạng thái tài liệu:** Bản tóm tắt mô tả phạm vi hệ thống tổng hợp từ tài liệu yêu cầu nghiệp vụ [deep-research-report.md](https://docs.google.com/document/d/18sN6cV-rr8B92QEAu3uKRFju7AgQJfGh/edit?usp=drivesdk&ouid=112753600721752915828&rtpof=true&sd=true) *(repository hiện đang ở giai đoạn đặc tả, chưa có mã nguồn triển khai)*.
+> **Trạng thái dự án:** Đã hoàn thiện đặc tả Pha 1 (`Vision & Scope`, `SRS`, `Use Case`, `ERD`, `ADR`, cập nhật `CR-01`), dựng khung `Backend (NestJS + Prisma)` + `Frontend (Next.js + Tailwind)` + `Docker Compose` + `GitHub Actions CI`, và triển khai xong **Lát cắt #1–#4 (`Auth/RBAC/Audit`, `Hồ sơ Võ sinh`, `Lớp học & Lịch học`, `Học phí & Kế toán khoản thu tháng`)**.
+
+### Cấu trúc thư mục chính
+```text
+├── backend/                     # NestJS + Prisma + PostgreSQL + Redis
+│   ├── prisma/                  # schema.prisma, migrations/, seed.ts
+│   ├── src/
+│   │   ├── common/              # Exception filter, BigInt serializer
+│   │   ├── modules/
+│   │   │   ├── audit/           # Nhật ký hệ thống (append-only)
+│   │   │   ├── billing/         # Gói học, hóa đơn & kế toán khoản thu tháng
+│   │   │   ├── classes/         # Lớp học, lịch tuần, ca học, HLV, waiting list
+│   │   │   ├── health/          # Healthcheck (/api/v1/health)
+│   │   │   ├── identity-access/ # JWT Auth, 4 vai trò RBAC, quản lý user
+│   │   │   └── students/        # Hồ sơ võ sinh, consent trẻ em, soft-delete
+│   │   └── prisma/              # PrismaService
+│   └── test/                    # Integration & RBAC E2E tests (Supertest)
+├── frontend/                    # Next.js 15 + React + Tailwind + i18n
+│   └── src/
+│       ├── app/                 # /, /login, /dashboard
+│       ├── features/            # auth/, billing/, classes/, overview/, students/
+│       └── shared/              # api/, i18n/vi.json, utils/
+├── data/                        # seed-catalog.json (danh mục chuẩn không PII)
+├── docker-compose.yml           # PostgreSQL + Redis + Backend + Frontend (healthcheck)
+├── docs/                        # Tài liệu nội bộ (SRS, UseCase, ERD, ADR — local)
+└── work-logs/                   # Nhật ký công việc (local)
+```
+
+### Khởi chạy nhanh ở Local
+```bash
+docker compose up -d postgres redis
+cp backend/.env.example backend/.env
+cp frontend/.env.example frontend/.env.local
+cd backend && npx prisma migrate deploy && npm run prisma:seed && npm run start:dev
+# Terminal mới:
+cd frontend && npm run dev
+```
+- Web: `http://localhost:3000` · Swagger API: `http://localhost:4000/api/docs` · Admin Dev: `admin@taekwondo.local` / `Admin@123456`
 
 ---
 
 ## 1. Vai trò người dùng & Phân quyền (`RBAC`)
 
-Hệ thống hỗ trợ phân quyền cấp chi tiết theo module và phạm vi lớp học phụ trách:
+Hệ thống áp dụng mô hình **4 vai trò cốt lõi** gọn nhẹ (`CR-01`), hỗ trợ phân quyền chi tiết theo module và phạm vi lớp học phụ trách:
 
 | Vai trò                                               | Phạm vi & trách nhiệm chính                                                                                                                                                                                                                  |
 | :----------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Chủ CLB / Quản lý hệ thống (`Admin`)**  | Toàn quyền thêm/sửa/xóa dữ liệu, cấu hình hệ thống, phân quyền chi tiết, duyệt tài khoản HLV/học viên và xem toàn bộ báo cáo.                                                                                            |
+| **Chủ CLB / Quản trị hệ thống (`Admin`)**  | Toàn quyền trên toàn hệ thống: cấu hình, phân quyền, **trực tiếp tiếp nhận & duyệt đăng ký học viên**, quản lý lớp học/HLV và **tích hợp nghiệp vụ kế toán** (gói học, hóa đơn, thu tiền mặt/chuyển khoản, tổng hợp khoản thu & công nợ tháng, `Audit Log`). |
 | **Huấn luyện viên (`Instructor`)**          | Quản lý danh sách học sinh thuộc lớp được phân công, điểm danh, ghi chú luyện tập, nhập kết quả thi lên đai, nhận thông báo CLB và trao đổi với học viên/phụ huynh.                                               |
-| **Quản lý học vụ / Lễ tân**                | Tiếp nhận và duyệt đăng ký học viên, xếp lớp, hỗ trợ thu học phí tại quầy, xem báo cáo doanh thu sơ bộ *(chỉ truy cập module học viên, lớp học, tài chính; không sửa hồ sơ HLV)*.                             |
-| **Kế toán**                                    | Theo dõi công nợ, tạo/gửi hóa đơn và biên nhận, xem báo cáo thu chi – doanh thu *(không chỉnh sửa hồ sơ cá nhân học sinh)*.                                                                                              |
 | **Phụ huynh (`Parents`)**                     | Đăng nhập cổng riêng xem lịch học của con, tiến độ luyện tập/cấp đai, lịch sử thanh toán và nhận thông báo; hỗ trợ **tài khoản gia đình (`Family Account`)** để quản lý nhiều con và thanh toán gộp. |
-| **Học sinh**                                    | Học sinh trên 16 tuổi có tài khoản riêng xem lớp đã đăng ký, lịch thi đai, thanh toán học phí và tải tài liệu luyện tập; học sinh vị thành niên dùng tài khoản phụ huynh kèm phân quyền hạn chế.            |
-| **Ban giám khảo kỳ thi đai** *(nếu cần)* | Chỉ xem danh sách thí sinh và cập nhật kết quả thi đai.                                                                                                                                                                                 |
+| **Học sinh (`>= 16` tuổi)**                  | Có tài khoản riêng xem lớp đã đăng ký, lịch thi đai, thanh toán học phí và tải tài liệu luyện tập; học sinh dưới 16 tuổi sử dụng thông qua tài khoản phụ huynh kèm xác nhận đồng ý (`BR-04`).            |
 
 ---
 
@@ -113,14 +147,9 @@ Hệ thống hỗ trợ phân quyền cấp chi tiết theo module và phạm vi
 - CLB có nguồn lực IT tối thiểu để vận hành/bảo trì hoặc thuê ngoài qua hợp đồng dịch vụ.
 - Hệ thống tuân thủ quy định pháp luật hiện hành tại Việt Nam về bảo vệ dữ liệu cá nhân và trẻ em.
 
-### Câu hỏi cần xác nhận (`[TBC]`)
-
-1. **Quy mô thực tế:** Số lượng chi nhánh, huấn luyện viên và học viên hiện tại của CLB.
-2. **Tích hợp hệ thống sẵn có:** CLB có đang sử dụng phần mềm kế toán hoặc ERP cần đồng bộ/nhập xuất dữ liệu song song hay không.
-3. **Dữ liệu y tế:** Có yêu cầu bắt buộc lưu trữ thông tin sức khỏe hoặc bảo hiểm y tế của học sinh hay không.
-4. **Hạ tầng & SLA:** Lựa chọn triển khai trên server riêng hay cloud, yêu cầu lưu trữ dữ liệu tại Việt Nam và ngưỡng `RTO`/`RPO` cụ thể khi khôi phục sự cố.
-5. **Báo cáo ưu tiên:** Danh mục báo cáo cần ưu tiên triển khai trước và định dạng xuất file (`Excel`, `PDF`).
-6. **Phạm vi mở rộng môn võ:** Hệ thống chỉ phục vụ chuyên biệt cho Taekwondo hay cần thiết kế đa môn võ (Karate, Judo, v.v.) trong tương lai.
+### Trạng thái các câu hỏi khởi động (`OQ`)
+- Các mục **đã chốt** (`OQ-01..08`, `2026-12-22`): Chỉ Taekwondo (`~300` HV / `10` HLV / `2` chi nhánh, sẵn `branch_id`); không tích hợp ERP ngoài (xuất `Excel`/`PDF`); ghi chú sức khỏe tùy chọn; stack `Next.js + NestJS + PostgreSQL + Prisma + Redis + Docker` trên VPS tại Việt Nam; thông báo `Email + Zalo OA`; vắng `3` buổi không phép & mốc `>= 16` tuổi đều cấu hình được trong hệ thống.
+- Các mục **còn mở (`[TBC]`)** gồm `OQ-07b` (chọn VNPay-QR hay MoMo), `OQ-09` (cơ chế mở khóa nợ quá hạn), `OQ-10` (lịch 3 lần retry), `OQ-11` (bảo lưu tối đa/hoàn tiền/voucher), `OQ-12` (`RTO`/`RPO`) và `OQ-13`.
 
 ---
 

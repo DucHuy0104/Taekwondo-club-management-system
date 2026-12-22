@@ -121,13 +121,53 @@ async function main() {
         const passwordHash = await bcrypt.hash('Admin@123456', 12);
         await prisma.user.create({
           data: {
-            fullName: 'Quản trị viên CLB (Dev)',
+            fullName: 'Chủ CLB / Admin (Dev)',
             email: devAdminEmail,
             phone: '0900000001',
             passwordHash,
             userRoles: {
               create: [{ roleId: adminRole.id, branchId: defaultBranchId }],
             },
+          },
+        });
+      }
+    }
+
+    const instructorRole = await prisma.role.findUnique({
+      where: { code: 'INSTRUCTOR' },
+    });
+    const blackBelt = await prisma.beltRank.findUnique({
+      where: { code: 'BLACK_3DAN' },
+    });
+    if (instructorRole && defaultBranchId) {
+      const devHlvEmail = 'hlv@taekwondo.local';
+      let hlvUser = await prisma.user.findUnique({
+        where: { email: devHlvEmail },
+      });
+      if (!hlvUser) {
+        const passwordHash = await bcrypt.hash('Instructor@123', 12);
+        hlvUser = await prisma.user.create({
+          data: {
+            fullName: 'HLV Nguyễn Hoàng Nam (Dev)',
+            email: devHlvEmail,
+            phone: '0900000002',
+            passwordHash,
+            userRoles: {
+              create: [{ roleId: instructorRole.id, branchId: defaultBranchId }],
+            },
+          },
+        });
+      }
+      const existingInstructor = await prisma.instructor.findUnique({
+        where: { userId: hlvUser.id },
+      });
+      if (!existingInstructor) {
+        await prisma.instructor.create({
+          data: {
+            branchId: defaultBranchId,
+            userId: hlvUser.id,
+            beltRankId: blackBelt?.id ?? null,
+            certificates: ['HLV Quốc gia Taekwondo'],
           },
         });
       }

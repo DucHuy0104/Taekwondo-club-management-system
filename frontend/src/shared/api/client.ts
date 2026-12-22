@@ -4,14 +4,30 @@ export interface ApiError {
   details: unknown[];
 }
 
+export function formatApiError(err: unknown, fallback: string): string {
+  const apiErr = err as Partial<ApiError> | null | undefined;
+  const baseMessage =
+    typeof apiErr?.message === 'string' && apiErr.message.trim()
+      ? apiErr.message.trim()
+      : fallback;
+
+  if (Array.isArray(apiErr?.details) && apiErr.details.length > 0) {
+    const detailLines = apiErr.details
+      .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+      .map((item) => item.trim());
+    if (detailLines.length > 0) {
+      return `${baseMessage} ${detailLines.join(' ')}`;
+    }
+  }
+
+  return baseMessage;
+}
+
 export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
 
-export async function apiFetch<T>(
-  path: string,
-  init?: RequestInit,
-): Promise<T> {
-  const response = await fetch(`${API_BASE_URL}${path}`, {
+async function executeRequest(path: string, init?: RequestInit) {
+  return fetch(`${API_BASE_URL}${path}`, {
     ...init,
     credentials: 'include',
     headers: {
@@ -19,6 +35,29 @@ export async function apiFetch<T>(
       ...(init?.headers || {}),
     },
   });
+}
+
+export async function apiFetch<T>(
+  path: string,
+  init?: RequestInit,
+  allowRefresh = true,
+): Promise<T> {
+  let response = await executeRequest(path, init);
+
+  if (
+    response.status === 401 &&
+    allowRefresh &&
+    !path.startsWith('/auth/login') &&
+    !path.startsWith('/auth/refresh')
+  ) {
+    const refreshRes = await executeRequest('/auth/refresh', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+    if (refreshRes.ok) {
+      response = await executeRequest(path, init);
+    }
+  }
 
   if (!response.ok) {
     const errorBody = (await response.json().catch(() => ({
