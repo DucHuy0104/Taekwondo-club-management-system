@@ -640,7 +640,9 @@ export function AttendancePanel({
                         {item.guardianPhone && (
                           <p className="mt-0.5 text-xs tabular-nums text-slate-500">
                             Phụ huynh:{' '}
-                            {item.guardianName ? `${item.guardianName} · ` : ''}
+                            {item.guardianName
+                              ? `${cleanPersonDisplayName(item.guardianName)} · `
+                              : ''}
                             {item.guardianPhone}
                           </p>
                         )}

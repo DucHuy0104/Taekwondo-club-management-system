@@ -1,21 +1,29 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { ClassStatus, SessionStatus } from '@prisma/client';
+import { ClassStatus, RecordStatus, SessionStatus } from '@prisma/client';
+import { Transform, Type } from 'class-transformer';
 import {
+  ArrayMinSize,
+  IsArray,
   IsDateString,
   IsEnum,
   IsInt,
+  IsNotEmpty,
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
   Max,
   MaxLength,
   Min,
+  ValidateNested,
 } from 'class-validator';
 
 export class UpdateClassDto {
   @ApiPropertyOptional({ example: 'Lớp Thiếu Nhi Nâng Cao' })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsOptional()
   @IsString()
+  @IsNotEmpty({ message: 'Tên lớp học không được để trống.' })
   @MaxLength(150)
   name?: string;
 
@@ -93,4 +101,93 @@ export class UpdateSessionDto {
   @IsOptional()
   @IsEnum(SessionStatus)
   status?: SessionStatus;
+}
+
+export class UpdateInstructorDto {
+  @ApiPropertyOptional({ example: 'HLV Nguyễn Hoàng Nam' })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty({ message: 'Họ tên HLV không được để trống.' })
+  @MaxLength(150)
+  fullName?: string;
+
+  @ApiPropertyOptional({ example: '0901234567' })
+  @Transform(({ value }) =>
+    typeof value === 'string' && value.trim() === '' ? null : value,
+  )
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  phone?: string | null;
+
+  @ApiPropertyOptional({ description: 'UUID cấp đai HLV (null để bỏ chọn)' })
+  @Transform(({ value }) =>
+    typeof value === 'string' && value.trim() === '' ? null : value,
+  )
+  @IsOptional()
+  @IsUUID(undefined, { message: 'beltRankId phải là UUID hợp lệ.' })
+  beltRankId?: string | null;
+
+  @ApiPropertyOptional({
+    type: [String],
+    example: ['HLV Quốc gia Taekwondo', 'Trọng tài cấp 1'],
+  })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  certificates?: string[];
+
+  @ApiPropertyOptional({ description: 'UUID chi nhánh công tác' })
+  @IsOptional()
+  @IsUUID(undefined, { message: 'branchId phải là UUID hợp lệ.' })
+  branchId?: string;
+
+  @ApiPropertyOptional({ enum: RecordStatus })
+  @IsOptional()
+  @IsEnum(RecordStatus, { message: 'Trạng thái HLV không hợp lệ.' })
+  status?: RecordStatus;
+}
+
+export class ReplaceClassScheduleSlotDto {
+  @ApiProperty({ description: 'UUID huấn luyện viên phụ trách ca học' })
+  @IsUUID(undefined, { message: 'instructorId phải là UUID hợp lệ.' })
+  instructorId: string;
+
+  @ApiProperty({
+    example: 2,
+    description: 'Thứ trong tuần (1 = Thứ 2 ... 7 = Chủ Nhật)',
+  })
+  @IsInt({ message: 'Thứ trong tuần phải là số nguyên từ 1 đến 7.' })
+  @Min(1)
+  @Max(7)
+  dayOfWeek: number;
+
+  @ApiProperty({ example: '17:30' })
+  @IsString()
+  @Matches(/^\d{2}:\d{2}$/, { message: 'startTime phải theo định dạng HH:mm.' })
+  startTime: string;
+
+  @ApiProperty({ example: '19:00' })
+  @IsString()
+  @Matches(/^\d{2}:\d{2}$/, { message: 'endTime phải theo định dạng HH:mm.' })
+  endTime: string;
+
+  @ApiPropertyOptional({ example: 'Phòng tập A1' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  roomName?: string | null;
+}
+
+export class ReplaceClassSchedulesDto {
+  @ApiProperty({
+    type: [ReplaceClassScheduleSlotDto],
+    description: 'Danh sách ca học hàng tuần mới thay thế toàn bộ lịch cũ',
+  })
+  @IsArray({ message: 'Danh sách lịch học phải là mảng.' })
+  @ArrayMinSize(1, { message: 'Cần có ít nhất 1 ca học trong tuần.' })
+  @ValidateNested({ each: true })
+  @Type(() => ReplaceClassScheduleSlotDto)
+  schedules: ReplaceClassScheduleSlotDto[];
 }

@@ -2,7 +2,7 @@
 
 Hệ thống phần mềm quản lý toàn diện giúp tự động hóa các nghiệp vụ vận hành hằng ngày của Câu lạc bộ Taekwondo — từ quản lý hồ sơ võ sinh, phân lớp, điểm danh, thu học phí định kỳ đến theo dõi tiến độ kỹ thuật, tổ chức thi lên đai, giao tiếp đa kênh với phụ huynh và báo cáo quản trị.
 
-> **Trạng thái dự án:** Đã hoàn thiện đặc tả Pha 1 (`Vision & Scope`, `SRS`, `Use Case`, `ERD`, `ADR`, cập nhật `CR-01`, `CR-02`, `CR-03`), dựng khung `Backend (NestJS + Prisma)` + `Frontend (Next.js + Tailwind)` + `Docker Compose` + `GitHub Actions CI`, và triển khai xong **Lát cắt #1–#5 (`Auth/RBAC/Audit`, `Hồ sơ Võ sinh`, `Lớp học & Lịch học`, `Học phí & Kế toán khoản thu tháng`, `Điểm danh đứng lớp, Điểm danh bù đi trễ & Cảnh báo vắng liên tiếp`)**.
+> **Trạng thái dự án:** Đã hoàn thiện đặc tả Pha 1 (`Vision & Scope`, `SRS`, `Use Case`, `ERD`, `ADR`, cập nhật `CR-01`, `CR-02`, `CR-03`), dựng khung `Backend (NestJS + Prisma)` + `Frontend (Next.js + Tailwind)` + `Docker Compose` + `GitHub Actions CI`, và triển khai xong **Lát cắt #1–#6 (`Auth/RBAC/Audit`, `Cài đặt & Cơ sở`, `Hồ sơ Võ sinh & Tài khoản Gia đình`, `Lớp học, Lịch tuần & HLV`, `Học phí & Kế toán khoản thu tháng`, `Điểm danh đứng lớp & Điểm danh bù đi trễ`, `Cổng Phụ huynh/Học viên` và `Form đăng ký tập thử trực tuyến`)**.
 
 ### Cấu trúc thư mục chính
 ```text
@@ -17,13 +17,15 @@ Hệ thống phần mềm quản lý toàn diện giúp tự động hóa các n
 │   │   │   ├── classes/         # Lớp học, lịch tuần, ca học, HLV, waiting list
 │   │   │   ├── health/          # Healthcheck (/api/v1/health)
 │   │   │   ├── identity-access/ # JWT Auth, 4 vai trò RBAC, quản lý user
-│   │   │   └── students/        # Hồ sơ võ sinh, consent trẻ em, soft-delete
+│   │   │   ├── public/          # Danh mục công khai & đăng ký tập thử (không JWT)
+│   │   │   ├── settings/        # Cài đặt hệ thống & chi nhánh
+│   │   │   └── students/        # Hồ sơ võ sinh, tài khoản gia đình, consent trẻ em, soft-delete
 │   │   └── prisma/              # PrismaService
 │   └── test/                    # Integration & RBAC E2E tests (Supertest)
 ├── frontend/                    # Next.js 15 + React + Tailwind + i18n
 │   └── src/
 │       ├── app/                 # /, /login, /dashboard
-│       ├── features/            # attendance/, auth/, billing/, classes/, overview/, students/
+│       ├── features/            # admin/, attendance/, auth/, billing/, classes/, overview/, portal/, public/, students/
 │       └── shared/              # api/, i18n/vi.json, utils/
 ├── data/                        # seed-catalog.json (danh mục chuẩn không PII)
 ├── docker-compose.yml           # PostgreSQL + Redis + Backend + Frontend (healthcheck)
@@ -50,7 +52,17 @@ cd backend && npx prisma migrate deploy && npm run prisma:seed && npm run prisma
 cd frontend && npm run dev
 ```
 - Web: `http://localhost:3000` · Swagger API: `http://localhost:4000/api/docs`
-- Tài khoản Dev: Chủ CLB `admin@taekwondo.local` / `Admin@123456` · HLV `hlv@taekwondo.local` / `Instructor@123`
+- Tài khoản Dev để đăng nhập thử (sau khi chạy `prisma:seed` + `prisma:seed:demo`; **chỉ dùng ở môi trường local, tuyệt đối không dùng ở production**):
+
+| Vai trò | Email đăng nhập | Mật khẩu | Giao diện sau khi đăng nhập |
+| :--- | :--- | :--- | :--- |
+| Chủ CLB (`ADMIN`) | `admin@taekwondo.local` | `Admin@123456` | Toàn bộ tab quản trị |
+| Huấn luyện viên (`INSTRUCTOR`) | `hlv@taekwondo.local` *(HLV Nguyễn Hoàng Nam)* | `Instructor@123` | Tổng quan, Học viên, Lớp tập & Lịch, Điểm danh |
+| Huấn luyện viên (`INSTRUCTOR`) | `hlv.ha@taekwondo.local` *(HLV Trần Thu Hà — tạo thêm khi test, chỉ có ở DB local hiện tại)* | `Instructor@123` | Như trên (lớp mình phụ trách) |
+| Phụ huynh (`PARENT`, 2 con) | `phuhuynh@taekwondo.local` | `Parent@123` | Cổng Phụ huynh (3 mục) |
+| Học viên `>= 16` (`STUDENT`) | `hocvien@taekwondo.local` | `Student@123` | Cổng Học viên (3 mục) |
+
+- Đăng ký tập thử công khai (không cần đăng nhập): `http://localhost:3000/`
 
 ---
 

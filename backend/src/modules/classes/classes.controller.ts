@@ -8,12 +8,13 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
   Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
-import { ClassStatus } from '@prisma/client';
+import { ClassStatus, RecordStatus } from '@prisma/client';
 import { Request } from 'express';
 import {
   AuthenticatedUser,
@@ -27,8 +28,10 @@ import { ClassesService } from './classes.service';
 import {
   EnrollStudentDto,
   GenerateSessionsDto,
+  ReplaceClassSchedulesDto,
   TransferStudentDto,
   UpdateClassDto,
+  UpdateInstructorDto,
   UpdateSessionDto,
 } from './dto/class-operations.dto';
 import { CreateClassDto } from './dto/create-class.dto';
@@ -43,9 +46,14 @@ export class ClassesController {
 
   @Get('instructors')
   @Roles(RoleCode.ADMIN, RoleCode.INSTRUCTOR)
-  @ApiOperation({ summary: 'Danh sách Huấn luyện viên đang hoạt động (FR-09)' })
-  listInstructors(@Query('branchId') branchId?: string) {
-    return this.classesService.listInstructors(branchId);
+  @ApiOperation({ summary: 'Danh sách Huấn luyện viên (FR-09)' })
+  @ApiQuery({ name: 'branchId', required: false })
+  @ApiQuery({ name: 'status', required: false, enum: RecordStatus })
+  listInstructors(
+    @Query('branchId') branchId?: string,
+    @Query('status') status?: RecordStatus,
+  ) {
+    return this.classesService.listInstructors(branchId, status);
   }
 
   @Post('instructors')
@@ -61,19 +69,40 @@ export class ClassesController {
     return this.classesService.createInstructor(dto, actor, req.ip);
   }
 
+  @Patch('instructors/:id')
+  @Roles(RoleCode.ADMIN)
+  @ApiOperation({
+    summary: 'Cập nhật hồ sơ & trạng thái Huấn luyện viên (chỉ Admin - FR-09)',
+  })
+  updateInstructor(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateInstructorDto,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.classesService.updateInstructor(id, dto, actor, req.ip);
+  }
+
   @Get()
-  @Roles(RoleCode.ADMIN, RoleCode.INSTRUCTOR)
-  @ApiOperation({ summary: 'Danh sách lớp học theo chi nhánh & phạm vi (FR-10)' })
+  @Roles(RoleCode.ADMIN, RoleCode.INSTRUCTOR, RoleCode.PARENT, RoleCode.STUDENT)
+  @ApiOperation({ summary: 'Danh sách lớp học theo chi nhánh & phạm vi (FR-10, BR-07)' })
   @ApiQuery({ name: 'branchId', required: false })
   @ApiQuery({ name: 'status', required: false, enum: ClassStatus })
   @ApiQuery({ name: 'search', required: false })
+  @ApiQuery({ name: 'studentId', required: false })
   listClasses(
     @CurrentUser() actor: AuthenticatedUser,
     @Query('branchId') branchId?: string,
     @Query('status') status?: ClassStatus,
     @Query('search') search?: string,
+    @Query('studentId') studentId?: string,
   ) {
-    return this.classesService.listClasses(actor, { branchId, status, search });
+    return this.classesService.listClasses(actor, {
+      branchId,
+      status,
+      search,
+      studentId,
+    });
   }
 
   @Post()
@@ -99,6 +128,21 @@ export class ClassesController {
     @Req() req: Request,
   ) {
     return this.classesService.updateClass(id, dto, actor, req.ip);
+  }
+
+  @Put(':id/schedules')
+  @HttpCode(HttpStatus.OK)
+  @Roles(RoleCode.ADMIN)
+  @ApiOperation({
+    summary: 'Thay thế toàn bộ lịch học hàng tuần của lớp (chỉ Admin - FR-10)',
+  })
+  replaceClassSchedules(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ReplaceClassSchedulesDto,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.classesService.replaceClassSchedules(id, dto, actor, req.ip);
   }
 
   @Get(':id/roster')
@@ -156,8 +200,8 @@ export class ClassesController {
   }
 
   @Get(':id/sessions')
-  @Roles(RoleCode.ADMIN, RoleCode.INSTRUCTOR)
-  @ApiOperation({ summary: 'Danh sách buổi học (Sessions) của lớp' })
+  @Roles(RoleCode.ADMIN, RoleCode.INSTRUCTOR, RoleCode.PARENT, RoleCode.STUDENT)
+  @ApiOperation({ summary: 'Danh sách buổi học (Sessions) của lớp (BR-07)' })
   listSessions(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() actor: AuthenticatedUser,

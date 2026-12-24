@@ -7,6 +7,8 @@ import { BillingModule } from './modules/billing/billing.module';
 import { ClassesModule } from './modules/classes/classes.module';
 import { HealthModule } from './modules/health/health.module';
 import { IdentityAccessModule } from './modules/identity-access/identity-access.module';
+import { PublicModule } from './modules/public/public.module';
+import { SettingsModule } from './modules/settings/settings.module';
 import { StudentsModule } from './modules/students/students.module';
 
 @Module({
@@ -18,6 +20,8 @@ import { StudentsModule } from './modules/students/students.module';
     PrismaModule,
     AuditModule,
     IdentityAccessModule,
+    SettingsModule,
+    PublicModule,
     StudentsModule,
     ClassesModule,
     AttendanceModule,

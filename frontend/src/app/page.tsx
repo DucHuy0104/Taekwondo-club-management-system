@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import vi from '@/shared/i18n/vi.json';
+import { PublicRegistrationForm } from '@/features/public/PublicRegistrationForm';
 
 export default function HomePage() {
   return (
@@ -28,6 +29,12 @@ export default function HomePage() {
           </div>
 
           <div className="flex items-center gap-2.5">
+            <a
+              href="#dang-ky-truc-tuyen"
+              className="hidden rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 md:inline-flex"
+            >
+              Đăng ký tập thử
+            </a>
             <Link
               href="/dashboard"
               className="hidden rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 sm:inline-flex"
@@ -45,9 +52,9 @@ export default function HomePage() {
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto flex w-full max-w-6xl flex-1 items-center px-4 py-10 sm:px-6">
+      <main className="mx-auto w-full max-w-6xl flex-1 space-y-8 px-4 py-8 sm:px-6 sm:py-10">
+        {/* Hero & Quick Info */}
         <div className="grid w-full gap-6 lg:grid-cols-12">
-          {/* Left: Club Info */}
           <section className="flex flex-col justify-center lg:col-span-7">
             <p className="text-xs font-semibold uppercase tracking-wider text-red-700">
               {vi.app.phaseBadge}
@@ -57,14 +64,21 @@ export default function HomePage() {
             </h1>
             <p className="mt-3 max-w-xl text-sm leading-6 text-slate-600 sm:text-base">
               Chiêu sinh liên tục các lớp Taekwondo cơ bản và nâng cao dành cho
-              thiếu nhi, thiếu niên và người lớn. Phụ huynh và học viên đăng
-              nhập để theo dõi lịch tập, điểm danh và học phí hàng tháng.
+              thiếu nhi, thiếu niên và người lớn. Phụ huynh và học viên có thể
+              đăng ký tập thử trực tuyến bên dưới hoặc đăng nhập để theo dõi
+              lịch tập, điểm danh và học phí hàng tháng.
             </p>
 
             <div className="mt-6 flex flex-wrap gap-3">
+              <a
+                href="#dang-ky-truc-tuyen"
+                className="inline-flex h-10 items-center rounded-md bg-[#0F2942] px-5 text-sm font-medium text-white hover:bg-[#163A5C]"
+              >
+                Đăng ký tập thử ngay
+              </a>
               <Link
                 href="/login"
-                className="inline-flex h-10 items-center rounded-md bg-[#0F2942] px-5 text-sm font-medium text-white hover:bg-[#163A5C]"
+                className="inline-flex h-10 items-center rounded-md border border-[#0F2942] bg-white px-5 text-sm font-medium text-[#0F2942] hover:bg-[#EEF4F9]"
               >
                 {vi.app.loginCta}
               </Link>
@@ -77,23 +91,22 @@ export default function HomePage() {
             </div>
           </section>
 
-          {/* Right: Practical Club Schedule & Contact Card */}
           <aside className="rounded-lg border border-slate-200 bg-white lg:col-span-5">
             <div className="border-b border-slate-200 px-5 py-3.5">
               <h2 className="text-sm font-semibold text-slate-900">
-                Thông tin ghi danh & Lịch tập
+                Thông tin ghi danh &amp; Liên hệ
               </h2>
             </div>
             <dl className="divide-y divide-slate-100 px-5 text-sm">
-              <div className="py-3.5">
+              <div className="py-3">
                 <dt className="text-xs font-medium text-slate-500">
-                  Khung giờ tập (Thứ 2 – Thứ 7)
+                  Khung giờ tập phổ biến (Thứ 2 – Thứ 7)
                 </dt>
                 <dd className="mt-1 tabular-nums text-slate-800">
                   Ca 1: 17:30 – 19:00 · Ca 2: 19:00 – 20:30
                 </dd>
               </div>
-              <div className="py-3.5">
+              <div className="py-3">
                 <dt className="text-xs font-medium text-slate-500">
                   Nhóm lớp chiêu sinh
                 </dt>
@@ -102,31 +115,27 @@ export default function HomePage() {
                   Người lớn
                 </dd>
               </div>
-              <div className="py-3.5">
-                <dt className="text-xs font-medium text-slate-500">
-                  Tiếp nhận đăng ký &amp; Tập thử
-                </dt>
-                <dd className="mt-1 text-slate-800">
-                  Liên hệ trực tiếp Chủ CLB tại võ đường trước giờ tập để xếp
-                  lớp và làm hồ sơ học viên.
-                </dd>
-              </div>
-              <div className="py-3.5">
+              <div className="py-3">
                 <dt className="text-xs font-medium text-slate-500">
                   Liên hệ Chủ CLB
                 </dt>
                 <dd className="mt-1 font-medium tabular-nums text-[#0F2942]">
-                  Hotline: 0900 000 001 · Cơ sở 1 - Trung tâm
+                  Hotline: 0900 000 001 · Hỗ trợ tư vấn &amp; xếp lớp
                 </dd>
               </div>
             </dl>
           </aside>
         </div>
+
+        {/* Online Registration & Live Catalog */}
+        <PublicRegistrationForm />
       </main>
 
       <footer className="border-t border-slate-200 bg-white">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-4 text-xs text-slate-500 sm:px-6">
-          <span>© {new Date().getFullYear()} {vi.app.fullTitle}</span>
+          <span>
+            © {new Date().getFullYear()} {vi.app.fullTitle}
+          </span>
           <span>Cổng thông tin &amp; Quản lý nội bộ</span>
         </div>
       </footer>

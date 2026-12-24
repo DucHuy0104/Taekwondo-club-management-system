@@ -44,12 +44,27 @@ export interface StudentItem {
   consentGuardianAt: string | null;
   status: StudentStatus;
   createdAt: string;
+  userId?: string | null;
+  familyAccountId?: string | null;
   branch?: BranchOption | null;
   currentBelt?: {
     id: string;
     code: string;
     name: string;
     colorHex: string;
+  } | null;
+  user?: {
+    id: string;
+    fullName?: string;
+    email: string | null;
+    phone: string | null;
+    status: string;
+  } | null;
+  familyAccount?: {
+    id: string;
+    guardianName: string;
+    phone: string;
+    email?: string | null;
   } | null;
 }
 
@@ -144,6 +159,10 @@ export async function fetchAllStudents(params?: {
   };
 }
 
+export async function fetchStudentDetail(id: string) {
+  return apiFetch<StudentItem>(`/students/${encodeURIComponent(id)}`);
+}
+
 export async function createStudent(payload: CreateStudentPayload) {
   return apiFetch<StudentItem>('/students', {
     method: 'POST',
@@ -154,12 +173,42 @@ export async function createStudent(payload: CreateStudentPayload) {
 export async function updateStudent(
   id: string,
   payload: {
+    fullName?: string;
+    gender?: Gender;
+    phone?: string | null;
+    healthNote?: string | null;
+    currentBeltId?: string;
+    familyAccountId?: string | null;
     status?: StudentStatus;
     guardianConsentConfirmed?: boolean;
   },
 ) {
-  return apiFetch<StudentItem>(`/students/${id}`, {
+  return apiFetch<StudentItem>(`/students/${encodeURIComponent(id)}`, {
     method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function createStudentAccount(
+  studentId: string,
+  payload: {
+    email?: string;
+    phone?: string;
+    password: string;
+  },
+) {
+  return apiFetch<{
+    studentId: string;
+    user: {
+      id: string;
+      fullName: string;
+      email: string | null;
+      phone: string | null;
+      status: string;
+    };
+    message: string;
+  }>(`/students/${encodeURIComponent(studentId)}/account`, {
+    method: 'POST',
     body: JSON.stringify(payload),
   });
 }

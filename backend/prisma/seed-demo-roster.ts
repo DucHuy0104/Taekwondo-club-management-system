@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import * as bcrypt from 'bcryptjs';
 import {
   EnrollmentStatus,
   Gender,
@@ -556,6 +557,190 @@ async function main() {
       const capLabel =
         cls.maxCapacity > 0 ? String(cls.maxCapacity) : 'unlimited';
       console.log(`  - ${cls.code} (${cls.name}): ${activeCount}/${capLabel} active`);
+    }
+
+    // ==========================================
+    // Seed Dev Portal Accounts (non-production only, idempotent)
+    // ==========================================
+    console.log('=== Dev Portal Accounts ===');
+
+    const parentRole = await prisma.role.findUnique({
+      where: { code: 'PARENT' },
+      select: { id: true },
+    });
+    if (parentRole) {
+      const parentEmail = 'phuhuynh@taekwondo.local';
+      const parentPhone = '0900000003';
+      let parentUser = await prisma.user.findUnique({
+        where: { email: parentEmail },
+        select: { id: true, email: true, fullName: true },
+      });
+      const parentCreated = !parentUser;
+
+      if (!parentUser) {
+        const phoneTaken = await prisma.user.findUnique({
+          where: { phone: parentPhone },
+          select: { id: true },
+        });
+        const passwordHash = await bcrypt.hash('Parent@123', 12);
+        parentUser = await prisma.user.create({
+          data: {
+            fullName: 'Nguyễn Văn Hùng',
+            email: parentEmail,
+            phone: phoneTaken ? null : parentPhone,
+            passwordHash,
+            userRoles: {
+              create: [{ roleId: parentRole.id, branchId: branch.id }],
+            },
+          },
+          select: { id: true, email: true, fullName: true },
+        });
+      } else {
+        if (parentUser.fullName.includes('(Dev)')) {
+          await prisma.user.update({
+            where: { id: parentUser.id },
+            data: { fullName: 'Nguyễn Văn Hùng' },
+          });
+        }
+        const hasRole = await prisma.userRole.findFirst({
+          where: { userId: parentUser.id, roleId: parentRole.id },
+          select: { id: true },
+        });
+        if (!hasRole) {
+          await prisma.userRole.create({
+            data: {
+              userId: parentUser.id,
+              roleId: parentRole.id,
+              branchId: branch.id,
+            },
+          });
+        }
+      }
+
+      let familyAccount = await prisma.familyAccount.findUnique({
+        where: { userId: parentUser.id },
+        select: { id: true, guardianName: true },
+      });
+      if (!familyAccount) {
+        familyAccount = await prisma.familyAccount.create({
+          data: {
+            branchId: branch.id,
+            userId: parentUser.id,
+            guardianName: 'Nguyễn Văn Hùng',
+            phone: parentPhone,
+            email: parentEmail,
+          },
+          select: { id: true, guardianName: true },
+        });
+      } else if (familyAccount.guardianName.includes('(Dev)')) {
+        await prisma.familyAccount.update({
+          where: { id: familyAccount.id },
+          data: { guardianName: 'Nguyễn Văn Hùng' },
+        });
+      }
+
+      const targetChildCodes = ['VS-202612-001', 'VS-202612-002'];
+      const children = await prisma.student.findMany({
+        where: { studentCode: { in: targetChildCodes } },
+        select: { id: true, studentCode: true, familyAccountId: true },
+      });
+      const linkedCodes: string[] = [];
+      for (const child of children) {
+        if (!child.familyAccountId) {
+          await prisma.student.update({
+            where: { id: child.id },
+            data: { familyAccountId: familyAccount.id },
+          });
+          linkedCodes.push(child.studentCode);
+        } else if (child.familyAccountId === familyAccount.id) {
+          linkedCodes.push(child.studentCode);
+        }
+      }
+
+      console.log(
+        `  - PARENT (${parentEmail}): ${parentCreated ? 'created' : 'alreadyExisted'}, linkedStudents=[${linkedCodes.join(', ')}]`,
+      );
+    } else {
+      console.warn(
+        '[seed-demo-roster] Cảnh báo: Không tìm thấy vai trò PARENT, bỏ qua tạo tài khoản phụ huynh.',
+      );
+    }
+
+    const studentRole = await prisma.role.findUnique({
+      where: { code: 'STUDENT' },
+      select: { id: true },
+    });
+    if (studentRole) {
+      const studentEmail = 'hocvien@taekwondo.local';
+      const studentPhone = '0900000004';
+      let studentUser = await prisma.user.findUnique({
+        where: { email: studentEmail },
+        select: { id: true, email: true },
+      });
+      const studentUserCreated = !studentUser;
+
+      if (!studentUser) {
+        const phoneTaken = await prisma.user.findUnique({
+          where: { phone: studentPhone },
+          select: { id: true },
+        });
+        const passwordHash = await bcrypt.hash('Student@123', 12);
+        studentUser = await prisma.user.create({
+          data: {
+            fullName: 'Hoàng Tuấn Kiệt',
+            email: studentEmail,
+            phone: phoneTaken ? null : studentPhone,
+            passwordHash,
+            userRoles: {
+              create: [{ roleId: studentRole.id, branchId: branch.id }],
+            },
+          },
+          select: { id: true, email: true },
+        });
+      } else {
+        await prisma.user.updateMany({
+          where: { id: studentUser.id, fullName: { contains: '(Dev)' } },
+          data: { fullName: 'Hoàng Tuấn Kiệt' },
+        });
+        const hasRole = await prisma.userRole.findFirst({
+          where: { userId: studentUser.id, roleId: studentRole.id },
+          select: { id: true },
+        });
+        if (!hasRole) {
+          await prisma.userRole.create({
+            data: {
+              userId: studentUser.id,
+              roleId: studentRole.id,
+              branchId: branch.id,
+            },
+          });
+        }
+      }
+
+      const targetStudent = await prisma.student.findUnique({
+        where: { studentCode: 'VS-202612-006' },
+        select: { id: true, studentCode: true, userId: true },
+      });
+      let linkedStudentCode = 'none';
+      if (targetStudent) {
+        if (!targetStudent.userId) {
+          await prisma.student.update({
+            where: { id: targetStudent.id },
+            data: { userId: studentUser.id },
+          });
+          linkedStudentCode = targetStudent.studentCode;
+        } else if (targetStudent.userId === studentUser.id) {
+          linkedStudentCode = targetStudent.studentCode;
+        }
+      }
+
+      console.log(
+        `  - STUDENT (${studentEmail}): ${studentUserCreated ? 'created' : 'alreadyExisted'}, linkedStudent=${linkedStudentCode}`,
+      );
+    } else {
+      console.warn(
+        '[seed-demo-roster] Cảnh báo: Không tìm thấy vai trò STUDENT, bỏ qua tạo tài khoản học viên.',
+      );
     }
   } finally {
     await prisma.$disconnect();

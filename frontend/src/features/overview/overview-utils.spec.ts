@@ -107,6 +107,20 @@ describe('overview-utils', () => {
     expect(formatAuditActionVn('ABSENCE_ALERT_TRIGGERED')).toBe(
       'Cảnh báo vắng liên tiếp',
     );
+    expect(formatAuditActionVn('SETTINGS_UPDATED')).toBe(
+      'Cập nhật cài đặt hệ thống',
+    );
+    expect(formatAuditActionVn('BRANCH_CREATED')).toBe('Thêm chi nhánh / cơ sở');
+    expect(formatAuditActionVn('FAMILY_CREATED')).toBe('Tạo tài khoản gia đình');
+    expect(formatAuditActionVn('STUDENT_ACCOUNT_PROVISIONED')).toBe(
+      'Cấp tài khoản học viên',
+    );
+    expect(formatAuditActionVn('STUDENT_ACCOUNT_CREATED')).toBe(
+      'Cấp tài khoản học viên',
+    );
+    expect(formatAuditActionVn('PUBLIC_REGISTRATION_SUBMITTED')).toBe(
+      'Đăng ký học / tập thử trực tuyến',
+    );
     expect(formatAuditActionVn('UNKNOWN_ACTION')).toBe('UNKNOWN_ACTION');
   });
 });

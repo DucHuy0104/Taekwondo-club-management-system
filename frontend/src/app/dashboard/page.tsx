@@ -9,18 +9,19 @@ import {
   AuditLogItem,
   AuthUser,
   fetchAuditLogs,
-  fetchUsers,
   getMe,
   logout,
   PaginationMeta,
-  UserListItem,
 } from '@/features/auth/api';
+import { SettingsPanel } from '@/features/admin/SettingsPanel';
+import { UsersPanel } from '@/features/admin/UsersPanel';
 import { StudentsPanel } from '@/features/students/StudentsPanel';
 import { ClassesPanel } from '@/features/classes/ClassesPanel';
 import { AttendancePanel } from '@/features/attendance/AttendancePanel';
 import { BillingPanel } from '@/features/billing/BillingPanel';
 import { OverviewPanel } from '@/features/overview/OverviewPanel';
 import { formatAuditActionVn } from '@/features/overview/overview-utils';
+import { PortalPanel, PortalSection } from '@/features/portal/PortalPanel';
 
 type TabKey =
   | 'overview'
@@ -29,7 +30,10 @@ type TabKey =
   | 'attendance'
   | 'billing'
   | 'users'
-  | 'audit';
+  | 'settings'
+  | 'audit'
+  | 'portal-schedule'
+  | 'portal-billing';
 
 const VALID_TABS: readonly TabKey[] = [
   'overview',
@@ -38,7 +42,10 @@ const VALID_TABS: readonly TabKey[] = [
   'attendance',
   'billing',
   'users',
+  'settings',
   'audit',
+  'portal-schedule',
+  'portal-billing',
 ];
 
 const ROLE_LABELS: Record<string, string> = {
@@ -46,12 +53,7 @@ const ROLE_LABELS: Record<string, string> = {
   INSTRUCTOR: 'Huấn luyện viên',
   PARENT: 'Phụ huynh',
   STUDENT: 'Học viên',
-};
-
-const USER_STATUS_LABELS: Record<string, string> = {
-  active: 'Đang hoạt động',
-  locked: 'Đang khóa',
-  inactive: 'Ngừng hoạt động',
+  PUBLIC: 'Khách đăng ký',
 };
 
 const TAB_TITLES: Record<TabKey, string> = {
@@ -61,7 +63,10 @@ const TAB_TITLES: Record<TabKey, string> = {
   attendance: 'Điểm danh buổi học',
   billing: 'Thu học phí & Sổ quỹ',
   users: 'Tài khoản hệ thống',
+  settings: 'Cài đặt & Cơ sở',
   audit: 'Nhật ký thao tác',
+  'portal-schedule': 'Lịch tập & Điểm danh',
+  'portal-billing': 'Học phí & Hóa đơn',
 };
 
 interface NavItemConfig {
@@ -82,14 +87,6 @@ function DashboardContent() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [users, setUsers] = useState<UserListItem[]>([]);
-  const [usersPage, setUsersPage] = useState(1);
-  const [usersPagination, setUsersPagination] = useState<PaginationMeta>({
-    page: 1,
-    pageSize: 20,
-    total: 0,
-    totalPages: 1,
-  });
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
   const [auditPage, setAuditPage] = useState(1);
   const [auditEntityFilter, setAuditEntityFilter] = useState('');
@@ -106,6 +103,11 @@ function DashboardContent() {
   const canViewClasses =
     (user?.roles.includes('ADMIN') || user?.roles.includes('INSTRUCTOR')) ??
     false;
+  const isPortalUser = Boolean(
+    user &&
+      !canViewClasses &&
+      (user.roles.includes('PARENT') || user.roles.includes('STUDENT')),
+  );
 
   const rawTab = searchParams.get('tab');
   const requestedTab: TabKey = VALID_TABS.includes(rawTab as TabKey)
@@ -114,9 +116,26 @@ function DashboardContent() {
 
   const activeTab: TabKey = useMemo(() => {
     if (!user) return 'overview';
+    if (isPortalUser) {
+      if (
+        requestedTab === 'overview' ||
+        requestedTab === 'portal-schedule' ||
+        requestedTab === 'portal-billing'
+      ) {
+        return requestedTab;
+      }
+      return 'overview';
+    }
+    if (
+      requestedTab === 'portal-schedule' ||
+      requestedTab === 'portal-billing'
+    ) {
+      return 'overview';
+    }
     if (
       (requestedTab === 'billing' ||
         requestedTab === 'users' ||
+        requestedTab === 'settings' ||
         requestedTab === 'audit') &&
       !isAdmin
     ) {
@@ -129,7 +148,7 @@ function DashboardContent() {
       return 'overview';
     }
     return requestedTab;
-  }, [user, requestedTab, isAdmin, canViewClasses]);
+  }, [user, requestedTab, isAdmin, canViewClasses, isPortalUser]);
 
   const navigateTab = useCallback(
     (tab: TabKey) => {
@@ -161,17 +180,7 @@ function DashboardContent() {
 
   useEffect(() => {
     if (!user || !isAdmin) return;
-    if (activeTab === 'users') {
-      setTabLoading(true);
-      setError(null);
-      fetchUsers(usersPage, 20)
-        .then((res) => {
-          setUsers(res.items);
-          if (res.pagination) setUsersPagination(res.pagination);
-        })
-        .catch((err) => setError(formatApiError(err, vi.auth.forbidden)))
-        .finally(() => setTabLoading(false));
-    } else if (activeTab === 'audit') {
+    if (activeTab === 'audit') {
       setTabLoading(true);
       setError(null);
       fetchAuditLogs({
@@ -186,7 +195,7 @@ function DashboardContent() {
         .catch((err) => setError(formatApiError(err, vi.auth.forbidden)))
         .finally(() => setTabLoading(false));
     }
-  }, [activeTab, isAdmin, user, usersPage, auditPage, auditEntityFilter]);
+  }, [activeTab, isAdmin, user, auditPage, auditEntityFilter]);
 
   async function handleLogout() {
     try {
@@ -197,94 +206,147 @@ function DashboardContent() {
   }
 
   const navGroups = useMemo(
-    (): Array<{ heading: string; items: NavItemConfig[] }> => [
-      {
-        heading: 'Quản lý',
-        items: [
+    (): Array<{ heading: string; items: NavItemConfig[] }> => {
+      if (isPortalUser) {
+        return [
           {
-            key: 'overview',
-            label: vi.dashboard.tabOverview,
-            visible: true,
-            icon: (
-              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M3 13h8V3H3v10zm10 8h8V11h-8v10zM3 21h8v-6H3v6zm10-12h8V3h-8v6z" />
-              </svg>
-            ),
+            heading: 'Cổng thông tin',
+            items: [
+              {
+                key: 'overview',
+                label: vi.dashboard.tabOverview,
+                visible: true,
+                icon: (
+                  <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M3 13h8V3H3v10zm10 8h8V11h-8v10zM3 21h8v-6H3v6zm10-12h8V3h-8v6z" />
+                  </svg>
+                ),
+              },
+              {
+                key: 'portal-schedule',
+                label: vi.dashboard.tabPortalSchedule,
+                visible: true,
+                icon: (
+                  <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                  </svg>
+                ),
+              },
+              {
+                key: 'portal-billing',
+                label: vi.dashboard.tabPortalBilling,
+                visible: true,
+                icon: (
+                  <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" />
+                  </svg>
+                ),
+              },
+            ],
           },
-          {
-            key: 'students',
-            label: vi.dashboard.tabStudents,
-            visible: true,
-            icon: (
-              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M17 20h5v-2a4 4 0 00-4-4h-1m-4 6H2v-2a4 4 0 014-4h7a4 4 0 014 4v2zm-5-10a4 4 0 100-8 4 4 0 000 8z" />
-              </svg>
-            ),
-          },
-          {
-            key: 'classes',
-            label: vi.dashboard.tabClasses,
-            visible: canViewClasses,
-            icon: (
-              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-              </svg>
-            ),
-          },
-          {
-            key: 'attendance',
-            label: vi.dashboard.tabAttendance,
-            visible: canViewClasses,
-            icon: (
-              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
-              </svg>
-            ),
-          },
-        ],
-      },
-      {
-        heading: 'Tài chính',
-        items: [
-          {
-            key: 'billing',
-            label: vi.dashboard.tabBilling,
-            visible: isAdmin,
-            icon: (
-              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" />
-              </svg>
-            ),
-          },
-        ],
-      },
-      {
-        heading: 'Hệ thống',
-        items: [
-          {
-            key: 'users',
-            label: vi.dashboard.tabUsers,
-            visible: isAdmin,
-            icon: (
-              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 13v-1a4 4 0 00-3-3.87M9 11a4 4 0 00-4 4v5h12v-5a4 4 0 00-4-4H9z" />
-              </svg>
-            ),
-          },
-          {
-            key: 'audit',
-            label: vi.dashboard.tabAudit,
-            visible: isAdmin,
-            icon: (
-              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-              </svg>
-            ),
-          },
-        ],
-      },
-    ],
-    [canViewClasses, isAdmin],
+        ];
+      }
+
+      return [
+        {
+          heading: 'Quản lý',
+          items: [
+            {
+              key: 'overview',
+              label: vi.dashboard.tabOverview,
+              visible: true,
+              icon: (
+                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M3 13h8V3H3v10zm10 8h8V11h-8v10zM3 21h8v-6H3v6zm10-12h8V3h-8v6z" />
+                </svg>
+              ),
+            },
+            {
+              key: 'students',
+              label: vi.dashboard.tabStudents,
+              visible: true,
+              icon: (
+                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M17 20h5v-2a4 4 0 00-4-4h-1m-4 6H2v-2a4 4 0 014-4h7a4 4 0 014 4v2zm-5-10a4 4 0 100-8 4 4 0 000 8z" />
+                </svg>
+              ),
+            },
+            {
+              key: 'classes',
+              label: vi.dashboard.tabClasses,
+              visible: canViewClasses,
+              icon: (
+                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                </svg>
+              ),
+            },
+            {
+              key: 'attendance',
+              label: vi.dashboard.tabAttendance,
+              visible: canViewClasses,
+              icon: (
+                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
+                </svg>
+              ),
+            },
+          ],
+        },
+        {
+          heading: 'Tài chính',
+          items: [
+            {
+              key: 'billing',
+              label: vi.dashboard.tabBilling,
+              visible: isAdmin,
+              icon: (
+                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" />
+                </svg>
+              ),
+            },
+          ],
+        },
+        {
+          heading: 'Hệ thống',
+          items: [
+            {
+              key: 'users',
+              label: vi.dashboard.tabUsers,
+              visible: isAdmin,
+              icon: (
+                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 13v-1a4 4 0 00-3-3.87M9 11a4 4 0 00-4 4v5h12v-5a4 4 0 00-4-4H9z" />
+                </svg>
+              ),
+            },
+            {
+              key: 'settings',
+              label: vi.dashboard.tabSettings,
+              visible: isAdmin,
+              icon: (
+                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                </svg>
+              ),
+            },
+            {
+              key: 'audit',
+              label: vi.dashboard.tabAudit,
+              visible: isAdmin,
+              icon: (
+                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                </svg>
+              ),
+            },
+          ],
+        },
+      ];
+    },
+    [canViewClasses, isAdmin, isPortalUser],
   );
 
   if (loading) {
@@ -454,225 +516,155 @@ function DashboardContent() {
             </div>
           )}
 
-          {activeTab === 'overview' && (
-            <OverviewPanel
+          {isPortalUser ? (
+            <PortalPanel
               user={user}
-              isAdmin={isAdmin}
-              canViewClasses={canViewClasses}
-              onNavigateTab={(tab) => navigateTab(tab)}
+              activeSection={
+                activeTab === 'portal-schedule' || activeTab === 'portal-billing'
+                  ? (activeTab as PortalSection)
+                  : 'overview'
+              }
+              onNavigateSection={(section) => navigateTab(section)}
             />
-          )}
+          ) : (
+            <>
+              {activeTab === 'overview' && (
+                <OverviewPanel
+                  user={user}
+                  isAdmin={isAdmin}
+                  canViewClasses={canViewClasses}
+                  onNavigateTab={(tab) => navigateTab(tab)}
+                />
+              )}
 
-          {activeTab === 'students' && (
-            <div className="rounded-lg border border-slate-200 bg-white p-5">
-              <StudentsPanel canManage={canManageClub} />
-            </div>
-          )}
+              {activeTab === 'students' && (
+                <div className="rounded-lg border border-slate-200 bg-white p-5">
+                  <StudentsPanel canManage={canManageClub} />
+                </div>
+              )}
 
-          {activeTab === 'classes' && (
-            <div className="rounded-lg border border-slate-200 bg-white p-5">
-              <ClassesPanel canManage={canManageClub} />
-            </div>
-          )}
+              {activeTab === 'classes' && (
+                <div className="rounded-lg border border-slate-200 bg-white p-5">
+                  <ClassesPanel canManage={canManageClub} />
+                </div>
+              )}
 
-          {activeTab === 'attendance' && canViewClasses && (
-            <AttendancePanel
-              canManage={canManageClub}
-              onNavigateClasses={() => navigateTab('classes')}
-            />
-          )}
+              {activeTab === 'attendance' && canViewClasses && (
+                <AttendancePanel
+                  canManage={canManageClub}
+                  onNavigateClasses={() => navigateTab('classes')}
+                />
+              )}
 
-          {activeTab === 'billing' && isAdmin && <BillingPanel />}
+              {activeTab === 'billing' && isAdmin && <BillingPanel />}
 
-          {activeTab === 'users' && isAdmin && (
-            <div className="rounded-lg border border-slate-200 bg-white">
-              <div className="border-b border-slate-200 px-4 py-3">
-                <h2 className="text-sm font-semibold text-slate-900">
-                  Danh sách tài khoản ({usersPagination.total || users.length})
-                </h2>
-              </div>
-              {tabLoading ? (
-                <p className="p-4 text-sm text-slate-500">{vi.dashboard.loading}</p>
-              ) : users.length === 0 ? (
-                <p className="p-4 text-sm text-slate-500">{vi.dashboard.emptyUsers}</p>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="min-w-full divide-y divide-slate-200 text-sm">
-                    <thead className="bg-slate-50">
-                      <tr className="text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                        <th className="px-4 py-2.5">Họ tên</th>
-                        <th className="px-4 py-2.5">Email / SĐT</th>
-                        <th className="px-4 py-2.5">Vai trò</th>
-                        <th className="px-4 py-2.5">Trạng thái</th>
-                        <th className="px-4 py-2.5 text-right">Ngày tạo</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {users.map((u) => (
-                        <tr key={u.id} className="hover:bg-slate-50/70">
-                          <td className="px-4 py-2.5 font-medium text-slate-900">
-                            {cleanDisplayName(u.fullName)}
-                          </td>
-                          <td className="px-4 py-2.5 text-slate-600">
-                            {u.email || u.phone || '—'}
-                          </td>
-                          <td className="px-4 py-2.5 text-slate-700">
-                            {u.roles
-                              .map((r) => ROLE_LABELS[r.code] || r.name)
-                              .join(', ')}
-                          </td>
-                          <td className="px-4 py-2.5">
-                            <span
-                              className={`inline-flex items-center gap-1.5 text-xs font-medium ${
-                                u.status === 'active'
-                                  ? 'text-emerald-700'
-                                  : 'text-slate-500'
-                              }`}
+              {activeTab === 'users' && isAdmin && (
+                <UsersPanel currentUserId={user.userId || user.id} />
+              )}
+
+              {activeTab === 'settings' && isAdmin && <SettingsPanel />}
+
+              {activeTab === 'audit' && isAdmin && (
+                <div className="rounded-lg border border-slate-200 bg-white">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-3">
+                    <h2 className="text-sm font-semibold text-slate-900">
+                      Nhật ký thao tác ({auditPagination.total || auditLogs.length})
+                    </h2>
+                    <select
+                      aria-label="Lọc theo đối tượng nhật ký"
+                      value={auditEntityFilter}
+                      onChange={(e) => {
+                        setAuditEntityFilter(e.target.value);
+                        setAuditPage(1);
+                      }}
+                      className="h-8 rounded-md border border-slate-300 bg-white px-2.5 text-xs text-slate-700"
+                    >
+                      <option value="">Tất cả đối tượng</option>
+                      <option value="user">Tài khoản &amp; Đăng nhập</option>
+                      <option value="student">Hồ sơ học viên</option>
+                      <option value="family_account">Tài khoản gia đình</option>
+                      <option value="instructor">Huấn luyện viên</option>
+                      <option value="class">Lớp học</option>
+                      <option value="class_session">Buổi học &amp; Điểm danh</option>
+                      <option value="enrollment">Ghi danh</option>
+                      <option value="tuition_plan">Gói học phí</option>
+                      <option value="invoice">Hóa đơn</option>
+                      <option value="payment">Thanh toán</option>
+                      <option value="branch">Cơ sở / Chi nhánh</option>
+                      <option value="system_setting">Cài đặt hệ thống</option>
+                    </select>
+                  </div>
+                  {tabLoading ? (
+                    <p className="p-4 text-sm text-slate-500">{vi.dashboard.loading}</p>
+                  ) : auditLogs.length === 0 ? (
+                    <p className="p-4 text-sm text-slate-500">{vi.dashboard.emptyAudit}</p>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="min-w-full divide-y divide-slate-200 text-sm">
+                        <thead className="bg-slate-50">
+                          <tr className="text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                            <th className="px-4 py-2.5">Thao tác</th>
+                            <th className="px-4 py-2.5">Người thực hiện</th>
+                            <th className="px-4 py-2.5">Vai trò</th>
+                            <th className="px-4 py-2.5 text-right">Thời gian</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {auditLogs.map((item) => (
+                            <tr key={item.id} className="hover:bg-slate-50/70">
+                              <td className="px-4 py-2.5 font-medium text-slate-900">
+                                {formatAuditActionVn(item.action)}
+                              </td>
+                              <td className="px-4 py-2.5 text-slate-700">
+                                {item.actor?.fullName
+                                  ? cleanDisplayName(item.actor.fullName)
+                                  : 'Hệ thống'}
+                              </td>
+                              <td className="px-4 py-2.5 text-slate-600">
+                                {item.actorRole
+                                  ? ROLE_LABELS[item.actorRole] || item.actorRole
+                                  : '—'}
+                              </td>
+                              <td className="px-4 py-2.5 text-right tabular-nums text-slate-600">
+                                {formatDateTimeVn(item.createdAt)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                      {auditPagination.totalPages > 1 && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-4 py-3 text-xs text-slate-600">
+                          <span className="tabular-nums">
+                            Trang {auditPagination.page}/{auditPagination.totalPages} · Tổng{' '}
+                            {auditPagination.total} bản ghi
+                          </span>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={auditPage <= 1 || tabLoading}
+                              onClick={() => setAuditPage((p) => Math.max(1, p - 1))}
+                              className="min-h-[34px] rounded-md border border-slate-300 bg-white px-3 py-1 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
                             >
-                              <span
-                                className={`h-1.5 w-1.5 rounded-full ${
-                                  u.status === 'active'
-                                    ? 'bg-emerald-600'
-                                    : 'bg-slate-400'
-                                }`}
-                              />
-                              {USER_STATUS_LABELS[u.status] || u.status}
-                            </span>
-                          </td>
-                          <td className="px-4 py-2.5 text-right tabular-nums text-slate-600">
-                            {formatDateVn(u.createdAt)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                  {usersPagination.totalPages > 1 && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-4 py-3 text-xs text-slate-600">
-                      <span className="tabular-nums">
-                        Trang {usersPagination.page}/{usersPagination.totalPages} · Tổng{' '}
-                        {usersPagination.total} tài khoản
-                      </span>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          disabled={usersPage <= 1 || tabLoading}
-                          onClick={() => setUsersPage((p) => Math.max(1, p - 1))}
-                          className="min-h-[34px] rounded-md border border-slate-300 bg-white px-3 py-1 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                        >
-                          Trang trước
-                        </button>
-                        <button
-                          type="button"
-                          disabled={usersPage >= usersPagination.totalPages || tabLoading}
-                          onClick={() =>
-                            setUsersPage((p) => Math.min(usersPagination.totalPages, p + 1))
-                          }
-                          className="min-h-[34px] rounded-md border border-slate-300 bg-white px-3 py-1 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                        >
-                          Trang sau
-                        </button>
-                      </div>
+                              Trang trước
+                            </button>
+                            <button
+                              type="button"
+                              disabled={auditPage >= auditPagination.totalPages || tabLoading}
+                              onClick={() =>
+                                setAuditPage((p) => Math.min(auditPagination.totalPages, p + 1))
+                              }
+                              className="min-h-[34px] rounded-md border border-slate-300 bg-white px-3 py-1 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                            >
+                              Trang sau
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
               )}
-            </div>
-          )}
-
-          {activeTab === 'audit' && isAdmin && (
-            <div className="rounded-lg border border-slate-200 bg-white">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-3">
-                <h2 className="text-sm font-semibold text-slate-900">
-                  Nhật ký thao tác ({auditPagination.total || auditLogs.length})
-                </h2>
-                <select
-                  aria-label="Lọc theo đối tượng nhật ký"
-                  value={auditEntityFilter}
-                  onChange={(e) => {
-                    setAuditEntityFilter(e.target.value);
-                    setAuditPage(1);
-                  }}
-                  className="h-8 rounded-md border border-slate-300 bg-white px-2.5 text-xs text-slate-700"
-                >
-                  <option value="">Tất cả đối tượng</option>
-                  <option value="user">Tài khoản &amp; Đăng nhập</option>
-                  <option value="student">Hồ sơ học viên</option>
-                  <option value="class">Lớp học</option>
-                  <option value="class_session">Buổi học &amp; Điểm danh</option>
-                  <option value="enrollment">Ghi danh</option>
-                  <option value="invoice">Hóa đơn</option>
-                  <option value="payment">Thanh toán</option>
-                </select>
-              </div>
-              {tabLoading ? (
-                <p className="p-4 text-sm text-slate-500">{vi.dashboard.loading}</p>
-              ) : auditLogs.length === 0 ? (
-                <p className="p-4 text-sm text-slate-500">{vi.dashboard.emptyAudit}</p>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="min-w-full divide-y divide-slate-200 text-sm">
-                    <thead className="bg-slate-50">
-                      <tr className="text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                        <th className="px-4 py-2.5">Thao tác</th>
-                        <th className="px-4 py-2.5">Người thực hiện</th>
-                        <th className="px-4 py-2.5">Vai trò</th>
-                        <th className="px-4 py-2.5 text-right">Thời gian</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {auditLogs.map((item) => (
-                        <tr key={item.id} className="hover:bg-slate-50/70">
-                          <td className="px-4 py-2.5 font-medium text-slate-900">
-                            {formatAuditActionVn(item.action)}
-                          </td>
-                          <td className="px-4 py-2.5 text-slate-700">
-                            {item.actor?.fullName
-                              ? cleanDisplayName(item.actor.fullName)
-                              : 'Hệ thống'}
-                          </td>
-                          <td className="px-4 py-2.5 text-slate-600">
-                            {item.actorRole
-                              ? ROLE_LABELS[item.actorRole] || item.actorRole
-                              : '—'}
-                          </td>
-                          <td className="px-4 py-2.5 text-right tabular-nums text-slate-600">
-                            {formatDateTimeVn(item.createdAt)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                  {auditPagination.totalPages > 1 && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-4 py-3 text-xs text-slate-600">
-                      <span className="tabular-nums">
-                        Trang {auditPagination.page}/{auditPagination.totalPages} · Tổng{' '}
-                        {auditPagination.total} bản ghi
-                      </span>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          disabled={auditPage <= 1 || tabLoading}
-                          onClick={() => setAuditPage((p) => Math.max(1, p - 1))}
-                          className="min-h-[34px] rounded-md border border-slate-300 bg-white px-3 py-1 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                        >
-                          Trang trước
-                        </button>
-                        <button
-                          type="button"
-                          disabled={auditPage >= auditPagination.totalPages || tabLoading}
-                          onClick={() =>
-                            setAuditPage((p) => Math.min(auditPagination.totalPages, p + 1))
-                          }
-                          className="min-h-[34px] rounded-md border border-slate-300 bg-white px-3 py-1 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                        >
-                          Trang sau
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
+            </>
           )}
         </main>
       </div>

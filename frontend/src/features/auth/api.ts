@@ -2,6 +2,8 @@ import { apiFetch } from '@/shared/api/client';
 
 export type RoleCode = 'ADMIN' | 'INSTRUCTOR' | 'PARENT' | 'STUDENT';
 
+export type UserStatus = 'active' | 'locked' | 'inactive';
+
 export interface AuthUser {
   userId?: string;
   id?: string;
@@ -17,9 +19,30 @@ export interface UserListItem {
   fullName: string;
   email: string | null;
   phone: string | null;
-  status: string;
+  status: UserStatus;
   createdAt: string;
-  roles: Array<{ code: RoleCode; name: string }>;
+  roles: Array<{
+    code: RoleCode;
+    name: string;
+    branch?: { id: string; code: string; name: string } | null;
+    branchId?: string | null;
+  }>;
+}
+
+export interface CreateUserPayload {
+  fullName: string;
+  email?: string;
+  phone?: string;
+  password: string;
+  roles: RoleCode[];
+  branchId?: string;
+}
+
+export interface UpdateUserPayload {
+  fullName?: string;
+  status?: UserStatus;
+  roles?: RoleCode[];
+  branchId?: string | null;
 }
 
 export interface AuditLogItem {
@@ -67,6 +90,20 @@ export async function fetchUsers(page = 1, pageSize = 20) {
   return apiFetch<{ items: UserListItem[]; pagination: PaginationMeta }>(
     `/users?${qs.toString()}`,
   );
+}
+
+export async function createUser(payload: CreateUserPayload) {
+  return apiFetch<UserListItem>('/users', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateUser(id: string, payload: UpdateUserPayload) {
+  return apiFetch<UserListItem>(`/users/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
 }
 
 export async function fetchAuditLogs(params?: {

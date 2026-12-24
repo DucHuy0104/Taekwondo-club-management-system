@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -12,6 +13,7 @@ import {
   StudentStatus,
   WaitingListStatus,
 } from '@prisma/client';
+import * as bcrypt from 'bcryptjs';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -20,8 +22,9 @@ import {
   RoleCode,
 } from '../identity-access/constants/roles.enum';
 import { CreateStudentDto } from './dto/create-student.dto';
+import { ProvisionStudentAccountDto } from './dto/family.dto';
 import { UpdateStudentDto } from './dto/update-student.dto';
-import { calculateAge } from './utils/student-age.util';
+import { calculateAge, getVnTodayUtcDate } from './utils/student-age.util';
 
 export interface ListStudentsQuery {
   page?: number;
@@ -76,7 +79,10 @@ export class StudentsService {
         include: {
           branch: { select: { id: true, code: true, name: true } },
           currentBelt: { select: { id: true, code: true, name: true, colorHex: true } },
-          familyAccount: { select: { id: true, guardianName: true, phone: true } },
+          user: { select: { id: true, email: true, phone: true, status: true } },
+          familyAccount: {
+            select: { id: true, guardianName: true, phone: true, email: true },
+          },
         },
       }),
       this.prisma.student.count({ where }),
@@ -174,8 +180,15 @@ export class StudentsService {
       include: {
         branch: { select: { id: true, code: true, name: true } },
         currentBelt: { select: { id: true, code: true, name: true, colorHex: true } },
+        user: { select: { id: true, email: true, phone: true, status: true } },
         familyAccount: {
-          select: { id: true, userId: true, guardianName: true, phone: true },
+          select: {
+            id: true,
+            userId: true,
+            guardianName: true,
+            phone: true,
+            email: true,
+          },
         },
       },
     });
@@ -190,8 +203,18 @@ export class StudentsService {
 
     await this.assertCanReadStudent(student, actor);
 
+    const safeFamilyAccount = student.familyAccount
+      ? {
+          id: student.familyAccount.id,
+          guardianName: student.familyAccount.guardianName,
+          phone: student.familyAccount.phone,
+          email: student.familyAccount.email,
+        }
+      : null;
+
     return {
       ...student,
+      familyAccount: safeFamilyAccount,
       age: calculateAge(student.dateOfBirth),
     };
   }
@@ -342,6 +365,39 @@ export class StudentsService {
       });
     }
 
+    if (
+      dto.familyAccountId !== undefined &&
+      dto.familyAccountId !== null
+    ) {
+      if (existing.status === StudentStatus.archived) {
+        throw new BadRequestException({
+          code: 'STUDENT_ARCHIVED',
+          message:
+            'Không thể gắn tài khoản phụ huynh cho hồ sơ võ sinh đã lưu trữ.',
+          details: [],
+        });
+      }
+
+      const familyAccount = await this.prisma.familyAccount.findUnique({
+        where: { id: dto.familyAccountId },
+        select: { id: true, branchId: true },
+      });
+      if (!familyAccount) {
+        throw new NotFoundException({
+          code: 'FAMILY_ACCOUNT_NOT_FOUND',
+          message: 'Không tìm thấy tài khoản phụ huynh.',
+          details: [],
+        });
+      }
+      if (familyAccount.branchId !== existing.branchId) {
+        throw new BadRequestException({
+          code: 'BRANCH_MISMATCH',
+          message: 'Tài khoản phụ huynh phải thuộc cùng chi nhánh với võ sinh.',
+          details: [],
+        });
+      }
+    }
+
     const updated = await this.prisma.student.update({
       where: { id },
       data: {
@@ -361,6 +417,10 @@ export class StudentsService {
       include: {
         branch: { select: { id: true, code: true, name: true } },
         currentBelt: { select: { id: true, code: true, name: true, colorHex: true } },
+        user: { select: { id: true, email: true, phone: true, status: true } },
+        familyAccount: {
+          select: { id: true, guardianName: true, phone: true, email: true },
+        },
       },
     });
 
@@ -459,14 +519,155 @@ export class StudentsService {
     };
   }
 
-  private async getMinIndependentStudentAge(branchId?: string): Promise<number> {
-    const setting = await this.prisma.systemSetting.findFirst({
-      where: {
-        key: 'min_independent_student_age',
-        OR: [{ branchId: branchId ?? null }, { branchId: null }],
-      },
-      orderBy: { branchId: 'desc' },
+  // Provision independent STUDENT login account for students aged >= min_independent_student_age (FR-06, BR-04)
+  async provisionAccount(
+    id: string,
+    dto: ProvisionStudentAccountDto,
+    actor: AuthenticatedUser,
+    ipAddress?: string | null,
+  ) {
+    const email = dto.email?.trim().toLowerCase() || null;
+    const phone = dto.phone?.trim() || null;
+
+    if (!email && !phone) {
+      throw new BadRequestException({
+        code: 'IDENTIFIER_REQUIRED',
+        message: 'Vui lòng cung cấp ít nhất email hoặc số điện thoại để tạo tài khoản.',
+        details: [],
+      });
+    }
+
+    const student = await this.prisma.student.findUnique({
+      where: { id },
     });
+    if (!student) {
+      throw new NotFoundException({
+        code: 'STUDENT_NOT_FOUND',
+        message: 'Không tìm thấy hồ sơ võ sinh.',
+        details: [],
+      });
+    }
+
+    this.assertCanManageBranch(student.branchId, actor);
+
+    if (student.status === StudentStatus.archived) {
+      throw new BadRequestException({
+        code: 'STUDENT_ARCHIVED',
+        message: 'Không thể cấp tài khoản đăng nhập cho hồ sơ võ sinh đã lưu trữ.',
+        details: [],
+      });
+    }
+
+    if (student.userId) {
+      throw new ConflictException({
+        code: 'STUDENT_ALREADY_HAS_ACCOUNT',
+        message: 'Võ sinh này đã được cấp tài khoản đăng nhập độc lập.',
+        details: [],
+      });
+    }
+
+    const minAge = await this.getMinIndependentStudentAge(student.branchId);
+    const age = calculateAge(student.dateOfBirth, getVnTodayUtcDate());
+    if (age < minAge) {
+      throw new UnprocessableEntityException({
+        code: 'STUDENT_TOO_YOUNG_FOR_ACCOUNT',
+        message: `Võ sinh phải từ đủ ${minAge} tuổi trở lên mới được cấp tài khoản đăng nhập độc lập.`,
+        details: [{ age, minAge }],
+      });
+    }
+
+    const existingUser = await this.prisma.user.findFirst({
+      where: {
+        OR: [
+          ...(email ? [{ email }] : []),
+          ...(phone ? [{ phone }] : []),
+        ],
+      },
+      select: { id: true },
+    });
+    if (existingUser) {
+      throw new ConflictException({
+        code: 'USER_ALREADY_EXISTS',
+        message: 'Email hoặc số điện thoại đã được sử dụng cho tài khoản khác.',
+        details: [],
+      });
+    }
+
+    const studentRole = await this.prisma.role.findUnique({
+      where: { code: RoleCode.STUDENT },
+      select: { id: true },
+    });
+    if (!studentRole) {
+      throw new BadRequestException({
+        code: 'ROLE_NOT_FOUND',
+        message: 'Không tìm thấy vai trò STUDENT trong hệ thống.',
+        details: [],
+      });
+    }
+
+    const passwordHash = await bcrypt.hash(dto.password, 12);
+
+    const createdUser = await this.prisma.$transaction(async (tx) => {
+      const user = await tx.user.create({
+        data: {
+          fullName: student.fullName,
+          email,
+          phone,
+          passwordHash,
+          userRoles: {
+            create: [{ roleId: studentRole.id, branchId: student.branchId }],
+          },
+        },
+        select: {
+          id: true,
+          fullName: true,
+          email: true,
+          phone: true,
+          status: true,
+        },
+      });
+
+      await tx.student.update({
+        where: { id: student.id },
+        data: { userId: user.id },
+      });
+
+      return user;
+    });
+
+    await this.auditService.log({
+      actorId: actor.userId,
+      actorRole: actor.roles[0] ?? RoleCode.ADMIN,
+      action: 'STUDENT_ACCOUNT_PROVISIONED',
+      entityType: 'student',
+      entityId: student.id,
+      afterData: {
+        userId: createdUser.id,
+        age,
+        minAge,
+      },
+      ipAddress: ipAddress ?? null,
+    });
+
+    return {
+      studentId: student.id,
+      user: createdUser,
+      message: 'Đã cấp tài khoản đăng nhập độc lập cho võ sinh thành công.',
+    };
+  }
+
+  private async getMinIndependentStudentAge(branchId?: string): Promise<number> {
+    let setting = branchId
+      ? await this.prisma.systemSetting.findFirst({
+          where: { key: 'min_independent_student_age', branchId },
+        })
+      : null;
+
+    if (!setting) {
+      setting = await this.prisma.systemSetting.findFirst({
+        where: { key: 'min_independent_student_age', branchId: null },
+      });
+    }
 
     const parsed = setting ? Number(setting.value) : 16;
     return Number.isFinite(parsed) && parsed > 0 ? parsed : 16;

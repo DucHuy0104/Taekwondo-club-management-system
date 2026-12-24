@@ -1,9 +1,15 @@
 'use client';
 
-import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { formatApiError } from '@/shared/api/client';
+import { ConfirmModal } from '@/shared/ui/ConfirmModal';
 import { formatDateVn } from '@/shared/utils/format';
 import {
+  extractVnDateKey,
+  getVnDateString,
+} from '@/features/attendance/attendance-utils';
+import {
+  BeltRankOption,
   BranchOption,
   fetchAllStudents,
   fetchStudentCatalog,
@@ -11,6 +17,7 @@ import {
 } from '@/features/students/api';
 import {
   ClassSessionItem,
+  ClassStatus,
   createClass,
   enrollStudentInClass,
   fetchClasses,
@@ -24,8 +31,11 @@ import {
   TrainingClassItem,
   transferStudentClass,
   updateClass,
+  updateClassSchedules,
+  updateClassSession,
 } from './api';
 import { formatDayOfWeekVn, getCapacitySummary } from './class-utils';
+import { InstructorsSubPanel } from './InstructorsSubPanel';
 
 const STUDENT_STATUS_LABELS: Record<string, string> = {
   pending: 'Chờ duyệt',
@@ -49,6 +59,42 @@ function cleanDisplayName(name: string): string {
   return name.replace(/\s*\(Dev\)\s*$/i, '').trim();
 }
 
+function isActiveInstructor(inst: InstructorItem): boolean {
+  return (
+    inst.status !== 'inactive' &&
+    inst.user.status !== 'inactive' &&
+    inst.user.status !== 'locked'
+  );
+}
+
+function sortSessionsUpcomingFirst(
+  list: ClassSessionItem[],
+  todayKey: string,
+): ClassSessionItem[] {
+  const upcoming: ClassSessionItem[] = [];
+  const past: ClassSessionItem[] = [];
+  for (const ses of list) {
+    if (extractVnDateKey(ses.sessionDate) >= todayKey) {
+      upcoming.push(ses);
+    } else {
+      past.push(ses);
+    }
+  }
+  upcoming.sort((a, b) => {
+    const dCmp = extractVnDateKey(a.sessionDate).localeCompare(
+      extractVnDateKey(b.sessionDate),
+    );
+    return dCmp !== 0 ? dCmp : a.startTime.localeCompare(b.startTime);
+  });
+  past.sort((a, b) => {
+    const dCmp = extractVnDateKey(b.sessionDate).localeCompare(
+      extractVnDateKey(a.sessionDate),
+    );
+    return dCmp !== 0 ? dCmp : b.startTime.localeCompare(a.startTime);
+  });
+  return [...upcoming, ...past];
+}
+
 interface ClassesPanelProps {
   canManage: boolean;
 }
@@ -61,8 +107,23 @@ interface ScheduleDraft {
   instructorId: string;
 }
 
+const CLASS_STATUS_LABELS: Record<ClassStatus, string> = {
+  open: 'Đang mở',
+  active: 'Đang hoạt động',
+  paused: 'Tạm dừng',
+  closed: 'Đã đóng',
+};
+
+const SESSION_STATUS_LABELS: Record<ClassSessionItem['status'], string> = {
+  scheduled: 'Chưa điểm danh',
+  completed: 'Đã điểm danh',
+  cancelled_by_club: 'CLB hủy buổi',
+};
+
 export function ClassesPanel({ canManage }: ClassesPanelProps) {
+  const [subTab, setSubTab] = useState<'classes' | 'instructors'>('classes');
   const [branches, setBranches] = useState<BranchOption[]>([]);
+  const [beltRanks, setBeltRanks] = useState<BeltRankOption[]>([]);
   const [instructors, setInstructors] = useState<InstructorItem[]>([]);
   const [students, setStudents] = useState<StudentItem[]>([]);
   const [classes, setClasses] = useState<TrainingClassItem[]>([]);
@@ -91,6 +152,26 @@ export function ClassesPanel({ canManage }: ClassesPanelProps) {
   const [editCapValue, setEditCapValue] = useState('20');
   const [savingCap, setSavingCap] = useState(false);
 
+  // Edit Class & Weekly Schedules modal state
+  const [showEditClassModal, setShowEditClassModal] = useState(false);
+  const [editClsName, setEditClsName] = useState('');
+  const [editClsTarget, setEditClsTarget] = useState('');
+  const [editClsColor, setEditClsColor] = useState('#2563EB');
+  const [editClsStatus, setEditClsStatus] = useState<ClassStatus>('active');
+  const [editClsUnlimited, setEditClsUnlimited] = useState(true);
+  const [editClsMaxCap, setEditClsMaxCap] = useState('20');
+  const [editClsSchedules, setEditClsSchedules] = useState<ScheduleDraft[]>([]);
+  const [editClassError, setEditClassError] = useState<string | null>(null);
+  const [savingClassEdit, setSavingClassEdit] = useState(false);
+
+  // Session substitute & cancel state
+  const [subInstructorDraft, setSubInstructorDraft] = useState<
+    Record<string, string>
+  >({});
+  const [busySessionId, setBusySessionId] = useState<string | null>(null);
+  const [cancellingSession, setCancellingSession] =
+    useState<ClassSessionItem | null>(null);
+
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(search.trim()), 250);
     return () => clearTimeout(timer);
@@ -103,16 +184,24 @@ export function ClassesPanel({ canManage }: ClassesPanelProps) {
       .then(([catRes, instRes, stRes]) => {
         if (!active) return;
         setBranches(catRes.branches);
+        setBeltRanks(catRes.beltRanks);
         setInstructors(instRes.items);
         setStudents(
           stRes.items.filter(
             (s) => s.status === 'active' || s.status === 'trial' || s.status === 'on_hold',
           ),
         );
-        if (catRes.branches[0]) {
-          setBranchId((prev) => prev || catRes.branches[0].id);
+        const initialBranchId = catRes.branches[0]?.id ?? '';
+        if (initialBranchId) {
+          setBranchId((prev) => prev || initialBranchId);
         }
-        if (instRes.items[0]) {
+        const defaultInst =
+          instRes.items.find(
+            (inst) =>
+              isActiveInstructor(inst) &&
+              (!initialBranchId || inst.branchId === initialBranchId),
+          ) ?? instRes.items.find(isActiveInstructor);
+        if (defaultInst) {
           setSchedules((prev) =>
             prev.length > 0
               ? prev
@@ -122,7 +211,7 @@ export function ClassesPanel({ canManage }: ClassesPanelProps) {
                     startTime: '17:30',
                     endTime: '19:00',
                     roomName: 'Sân tập 1',
-                    instructorId: instRes.items[0].id,
+                    instructorId: defaultInst.id,
                   },
                 ],
           );
@@ -163,6 +252,12 @@ export function ClassesPanel({ canManage }: ClassesPanelProps) {
       ]);
       setRoster(rosterRes);
       setSessions(sessionsRes.items);
+      const nextSubDraft: Record<string, string> = {};
+      for (const s of sessionsRes.items) {
+        nextSubDraft[s.id] =
+          s.substituteInstructorId ?? s.substituteInstructor?.id ?? '';
+      }
+      setSubInstructorDraft(nextSubDraft);
       const isUnl = rosterRes.class.maxCapacity <= 0;
       setEditCapUnlimited(isUnl);
       setEditCapValue(isUnl ? '20' : String(rosterRes.class.maxCapacity));
@@ -177,8 +272,39 @@ export function ClassesPanel({ canManage }: ClassesPanelProps) {
     }
   }, [loadSelectedClass, selectedClassId]);
 
+  const createBranchInstructors = useMemo(
+    () =>
+      instructors.filter(
+        (inst) =>
+          isActiveInstructor(inst) &&
+          (!branchId || inst.branchId === branchId),
+      ),
+    [instructors, branchId],
+  );
+
+  const selectedClassObj = useMemo(
+    () => classes.find((c) => c.id === selectedClassId) ?? null,
+    [classes, selectedClassId],
+  );
+
+  const selectedBranchInstructors = useMemo(
+    () =>
+      instructors.filter(
+        (inst) =>
+          isActiveInstructor(inst) &&
+          (!selectedClassObj || inst.branchId === selectedClassObj.branch.id),
+      ),
+    [instructors, selectedClassObj],
+  );
+
+  const sortedSessions = useMemo(
+    () => sortSessionsUpcomingFirst(sessions, getVnDateString()),
+    [sessions],
+  );
+
   function addScheduleSlot() {
-    if (!instructors[0]) return;
+    const defaultInst = createBranchInstructors[0];
+    if (!defaultInst) return;
     setSchedules((prev) => [
       ...prev,
       {
@@ -186,7 +312,7 @@ export function ClassesPanel({ canManage }: ClassesPanelProps) {
         startTime: '17:30',
         endTime: '19:00',
         roomName: 'Sân tập 1',
-        instructorId: instructors[0].id,
+        instructorId: defaultInst.id,
       },
     ]);
   }
@@ -315,8 +441,214 @@ export function ClassesPanel({ canManage }: ClassesPanelProps) {
     }
   }
 
+  async function reloadInstructorsAndClasses() {
+    const [instRes] = await Promise.all([fetchInstructors(), loadClasses()]);
+    setInstructors(instRes.items);
+    if (selectedClassId) {
+      await loadSelectedClass(selectedClassId);
+    }
+  }
+
+  function openEditClassModal() {
+    const cls = classes.find((c) => c.id === selectedClassId);
+    if (!cls) return;
+    const branchActiveInsts = instructors.filter(
+      (inst) => isActiveInstructor(inst) && inst.branchId === cls.branch.id,
+    );
+    const branchInstIds = new Set(branchActiveInsts.map((i) => i.id));
+    setEditClsName(cls.name);
+    setEditClsTarget(cls.targetGroup ?? '');
+    setEditClsColor(cls.colorHex);
+    setEditClsStatus(cls.status);
+    const isUnl = cls.maxCapacity <= 0;
+    setEditClsUnlimited(isUnl);
+    setEditClsMaxCap(isUnl ? '20' : String(cls.maxCapacity));
+    setEditClsSchedules(
+      cls.schedules.length > 0
+        ? cls.schedules.map((sc) => ({
+            dayOfWeek: sc.dayOfWeek,
+            startTime: sc.startTime,
+            endTime: sc.endTime,
+            roomName: sc.roomName ?? '',
+            instructorId: branchInstIds.has(sc.instructorId)
+              ? sc.instructorId
+              : (branchActiveInsts[0]?.id ?? ''),
+          }))
+        : branchActiveInsts[0]
+          ? [
+              {
+                dayOfWeek: 2,
+                startTime: '17:30',
+                endTime: '19:00',
+                roomName: 'Sân tập 1',
+                instructorId: branchActiveInsts[0].id,
+              },
+            ]
+          : [],
+    );
+    setEditClassError(null);
+    setError(null);
+    setShowEditClassModal(true);
+  }
+
+  async function handleSaveClassAndSchedules(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!selectedClassId || savingClassEdit) return;
+    setEditClassError(null);
+    setError(null);
+    setNotice(null);
+
+    if (!editClsName.trim()) {
+      setEditClassError('Tên lớp học không được để trống.');
+      return;
+    }
+
+    if (editClsSchedules.length < 1) {
+      setEditClassError('Lớp học phải có ít nhất 1 ca học trong tuần.');
+      return;
+    }
+
+    for (const sc of editClsSchedules) {
+      if (!sc.instructorId) {
+        setEditClassError(
+          'Vui lòng chọn Huấn luyện viên đang hoạt động cho tất cả các ca học.',
+        );
+        return;
+      }
+      if (!sc.startTime || !sc.endTime || sc.startTime >= sc.endTime) {
+        setEditClassError('Giờ kết thúc của mỗi ca học phải sau giờ bắt đầu.');
+        return;
+      }
+    }
+
+    const validSchedules = editClsSchedules.map((s) => ({
+      dayOfWeek: s.dayOfWeek,
+      startTime: s.startTime,
+      endTime: s.endTime,
+      instructorId: s.instructorId,
+      roomName: s.roomName.trim() || undefined,
+    }));
+
+    setSavingClassEdit(true);
+    try {
+      await updateClass(selectedClassId, {
+        name: editClsName.trim(),
+        targetGroup: editClsTarget.trim() || undefined,
+        colorHex: editClsColor,
+        maxCapacity: editClsUnlimited ? 0 : Number(editClsMaxCap),
+        status: editClsStatus,
+      });
+      await updateClassSchedules(selectedClassId, validSchedules);
+      setNotice({
+        type: 'success',
+        text: 'Đã cập nhật thông tin lớp và lịch học tuần thành công.',
+      });
+      setShowEditClassModal(false);
+      await Promise.all([loadClasses(), loadSelectedClass(selectedClassId)]);
+    } catch (err) {
+      const msg = formatApiError(
+        err,
+        'Không thể cập nhật thông tin lớp và lịch tuần.',
+      );
+      setEditClassError(msg);
+      setError(msg);
+    } finally {
+      setSavingClassEdit(false);
+    }
+  }
+
+  async function handleSaveSubstituteInstructor(sessionId: string) {
+    if (!selectedClassId || busySessionId) return;
+    setBusySessionId(sessionId);
+    setError(null);
+    setNotice(null);
+    try {
+      const nextSubId = subInstructorDraft[sessionId] || null;
+      await updateClassSession(sessionId, {
+        substituteInstructorId: nextSubId,
+      });
+      setNotice({
+        type: 'success',
+        text: nextSubId
+          ? 'Đã cập nhật Huấn luyện viên dạy thay cho buổi học.'
+          : 'Đã gỡ Huấn luyện viên dạy thay (quay về HLV chính).',
+      });
+      await loadSelectedClass(selectedClassId);
+    } catch (err) {
+      setError(formatApiError(err, 'Không thể cập nhật HLV dạy thay.'));
+    } finally {
+      setBusySessionId(null);
+    }
+  }
+
+  async function confirmCancelSession() {
+    if (!cancellingSession || !selectedClassId || busySessionId) return;
+    setBusySessionId(cancellingSession.id);
+    setError(null);
+    setNotice(null);
+    try {
+      await updateClassSession(cancellingSession.id, {
+        status: 'cancelled_by_club',
+      });
+      setNotice({
+        type: 'success',
+        text: `Đã hủy buổi học ngày ${formatDateVn(cancellingSession.sessionDate)} (${cancellingSession.startTime}–${cancellingSession.endTime}) do CLB.`,
+      });
+      setCancellingSession(null);
+      await loadSelectedClass(selectedClassId);
+    } catch (err) {
+      setError(formatApiError(err, 'Không thể hủy buổi học.'));
+    } finally {
+      setBusySessionId(null);
+    }
+  }
+
   return (
     <div className="space-y-5">
+      {canManage && (
+        <div
+          role="tablist"
+          aria-label="Phân mục lớp tập và huấn luyện viên"
+          className="flex flex-wrap gap-1 border-b border-slate-200 pb-3"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === 'classes'}
+            onClick={() => setSubTab('classes')}
+            className={`min-h-[38px] rounded-md px-3.5 py-1.5 text-sm font-medium transition ${
+              subTab === 'classes'
+                ? 'bg-[#0F2942] text-white'
+                : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            Lớp học &amp; Buổi tập
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === 'instructors'}
+            onClick={() => setSubTab('instructors')}
+            className={`min-h-[38px] rounded-md px-3.5 py-1.5 text-sm font-medium transition ${
+              subTab === 'instructors'
+                ? 'bg-[#0F2942] text-white'
+                : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            Đội ngũ HLV ({instructors.length})
+          </button>
+        </div>
+      )}
+
+      {canManage && subTab === 'instructors' ? (
+        <InstructorsSubPanel
+          instructors={instructors}
+          branches={branches}
+          beltRanks={beltRanks}
+          onChanged={reloadInstructorsAndClasses}
+        />
+      ) : (
+        <>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <input
           type="search"
@@ -385,7 +717,24 @@ export function ClassesPanel({ canManage }: ClassesPanelProps) {
                 id="cls-branch"
                 required
                 value={branchId}
-                onChange={(e) => setBranchId(e.target.value)}
+                onChange={(e) => {
+                  const nextBranchId = e.target.value;
+                  setBranchId(nextBranchId);
+                  const branchInsts = instructors.filter(
+                    (inst) =>
+                      isActiveInstructor(inst) &&
+                      inst.branchId === nextBranchId,
+                  );
+                  const validIds = new Set(branchInsts.map((i) => i.id));
+                  const fallbackId = branchInsts[0]?.id ?? '';
+                  setSchedules((prev) =>
+                    prev.map((slot) =>
+                      validIds.has(slot.instructorId)
+                        ? slot
+                        : { ...slot, instructorId: fallbackId },
+                    ),
+                  );
+                }}
                 className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
               >
                 {branches.map((b) => (
@@ -578,11 +927,15 @@ export function ClassesPanel({ canManage }: ClassesPanelProps) {
                   }
                   className="rounded-lg border border-slate-300 bg-white px-2 py-2 text-sm"
                 >
-                  {instructors.map((inst) => (
-                    <option key={inst.id} value={inst.id}>
-                      {cleanDisplayName(inst.user.fullName)}
-                    </option>
-                  ))}
+                  {createBranchInstructors.length === 0 ? (
+                    <option value="">Chưa có HLV hoạt động ở cơ sở này</option>
+                  ) : (
+                    createBranchInstructors.map((inst) => (
+                      <option key={inst.id} value={inst.id}>
+                        {cleanDisplayName(inst.user.fullName)}
+                      </option>
+                    ))
+                  )}
                 </select>
                 <input
                   value={slot.roomName}
@@ -724,13 +1077,22 @@ export function ClassesPanel({ canManage }: ClassesPanelProps) {
               </p>
             </div>
             {canManage && (
-              <button
-                type="button"
-                onClick={() => void handleGenerateSessions()}
-                className="min-h-[38px] rounded-md border border-[#0F2942] bg-white px-3 py-1.5 text-xs font-medium text-[#0F2942] hover:bg-slate-50"
-              >
-                Sinh buổi học 14 ngày tới
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={openEditClassModal}
+                  className="min-h-[38px] rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50"
+                >
+                  Sửa lớp &amp; Lịch tuần
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleGenerateSessions()}
+                  className="min-h-[38px] rounded-md border border-[#0F2942] bg-white px-3 py-1.5 text-xs font-medium text-[#0F2942] hover:bg-slate-50"
+                >
+                  Sinh buổi học 14 ngày tới
+                </button>
+              </div>
             )}
           </div>
 
@@ -901,33 +1263,418 @@ export function ClassesPanel({ canManage }: ClassesPanelProps) {
             <h4 className="text-sm font-semibold text-slate-900">
               Các buổi học đã sinh ({sessions.length})
             </h4>
-            {sessions.length === 0 ? (
+            {sortedSessions.length === 0 ? (
               <p className="mt-2 text-xs text-slate-500">
                 Chưa có buổi học nào. Nhấn &ldquo;Sinh buổi học 14 ngày tới&rdquo; để tạo tự động.
               </p>
             ) : (
-              <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                {sessions.slice(0, 9).map((ses) => (
-                  <div
-                    key={ses.id}
-                    className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
-                  >
-                    <p className="font-semibold text-slate-900">
-                      {formatDateVn(ses.sessionDate)} · {ses.startTime}–{ses.endTime}
-                    </p>
-                    <p className="mt-0.5 text-slate-600">
-                      HLV:{' '}
-                      {cleanDisplayName(
-                        ses.substituteInstructor?.user.fullName ||
-                          ses.instructor.user.fullName,
+              <div className="mt-2 grid max-h-[420px] gap-2.5 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
+                {sortedSessions.map((ses) => {
+                  const isCancelled = ses.status === 'cancelled_by_club';
+                  const isSessionBusy = busySessionId === ses.id;
+                  return (
+                    <div
+                      key={ses.id}
+                      className={`rounded-lg border px-3 py-2.5 text-xs ${
+                        isCancelled
+                          ? 'border-red-200 bg-red-50/40'
+                          : 'border-slate-200 bg-slate-50'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="font-semibold tabular-nums text-slate-900">
+                          {formatDateVn(ses.sessionDate)} · {ses.startTime}–
+                          {ses.endTime}
+                        </p>
+                        <span
+                          className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
+                            isCancelled
+                              ? 'border-red-200 bg-red-50 text-red-700'
+                              : ses.status === 'completed'
+                                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                : 'border-amber-200 bg-amber-50 text-amber-800'
+                          }`}
+                        >
+                          {SESSION_STATUS_LABELS[ses.status]}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-slate-600">
+                        {ses.substituteInstructor
+                          ? `Dạy thay: ${cleanDisplayName(ses.substituteInstructor.user.fullName)} (Chính: ${cleanDisplayName(ses.instructor.user.fullName)})`
+                          : `HLV: ${cleanDisplayName(ses.instructor.user.fullName)}`}
+                      </p>
+                      {canManage && !isCancelled && (
+                        <div className="mt-2 space-y-1.5 border-t border-slate-200/80 pt-2">
+                          <div className="flex items-center gap-1.5">
+                            <select
+                              aria-label={`Chọn HLV dạy thay buổi ${formatDateVn(ses.sessionDate)}`}
+                              value={subInstructorDraft[ses.id] ?? ''}
+                              disabled={isSessionBusy}
+                              onChange={(e) =>
+                                setSubInstructorDraft((prev) => ({
+                                  ...prev,
+                                  [ses.id]: e.target.value,
+                                }))
+                              }
+                              className="h-8 min-w-0 flex-1 rounded border border-slate-300 bg-white px-2 text-xs"
+                            >
+                              <option value="">HLV chính (không dạy thay)</option>
+                              {selectedBranchInstructors.map((inst) => (
+                                <option key={inst.id} value={inst.id}>
+                                  {cleanDisplayName(inst.user.fullName)}
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              disabled={isSessionBusy}
+                              onClick={() =>
+                                void handleSaveSubstituteInstructor(ses.id)
+                              }
+                              className="h-8 shrink-0 rounded bg-[#0F2942] px-2 text-[11px] font-medium text-white hover:bg-[#163A5C] disabled:opacity-50"
+                            >
+                              Lưu
+                            </button>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={isSessionBusy}
+                            onClick={() => setCancellingSession(ses)}
+                            className="w-full rounded border border-red-200 bg-white px-2 py-1 text-[11px] font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
+                          >
+                            Hủy buổi do CLB
+                          </button>
+                        </div>
                       )}
-                    </p>
-                  </div>
-                ))}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
         </div>
+      )}
+
+      {/* Modal Sửa lớp & Lịch tuần */}
+      {showEditClassModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="edit-class-modal-title"
+          onClick={() => {
+            if (!savingClassEdit) setShowEditClassModal(false);
+          }}
+        >
+          <div
+            className="flex max-h-[90vh] w-full max-w-3xl flex-col rounded-lg border border-slate-200 bg-white shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+              <h3
+                id="edit-class-modal-title"
+                className="text-sm font-semibold text-slate-900"
+              >
+                Sửa thông tin lớp &amp; Lịch học tuần
+              </h3>
+              <button
+                type="button"
+                disabled={savingClassEdit}
+                onClick={() => setShowEditClassModal(false)}
+                aria-label="Đóng cửa sổ sửa lớp"
+                className="min-h-[36px] min-w-[36px] rounded-md border border-slate-200 text-sm text-slate-600 hover:bg-slate-50"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleSaveClassAndSchedules}
+              className="flex-1 space-y-4 overflow-y-auto p-5"
+            >
+              {editClassError && (
+                <div
+                  role="alert"
+                  className="rounded-md border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700"
+                >
+                  {editClassError}
+                </div>
+              )}
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="edit-cls-name"
+                    className="block text-xs font-semibold text-slate-700"
+                  >
+                    Tên lớp học *
+                  </label>
+                  <input
+                    id="edit-cls-name"
+                    required
+                    value={editClsName}
+                    onChange={(e) => setEditClsName(e.target.value)}
+                    className="mt-1 min-h-[40px] w-full rounded-md border border-slate-300 bg-white px-3 text-sm"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="edit-cls-target"
+                    className="block text-xs font-semibold text-slate-700"
+                  >
+                    Nhóm đối tượng
+                  </label>
+                  <input
+                    id="edit-cls-target"
+                    value={editClsTarget}
+                    onChange={(e) => setEditClsTarget(e.target.value)}
+                    placeholder="VD: Thiếu nhi 6–11 tuổi"
+                    className="mt-1 min-h-[40px] w-full rounded-md border border-slate-300 bg-white px-3 text-sm"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="edit-cls-status"
+                    className="block text-xs font-semibold text-slate-700"
+                  >
+                    Trạng thái lớp
+                  </label>
+                  <select
+                    id="edit-cls-status"
+                    value={editClsStatus}
+                    onChange={(e) =>
+                      setEditClsStatus(e.target.value as ClassStatus)
+                    }
+                    className="mt-1 min-h-[40px] w-full rounded-md border border-slate-300 bg-white px-3 text-sm"
+                  >
+                    {Object.entries(CLASS_STATUS_LABELS).map(([k, label]) => (
+                      <option key={k} value={k}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <span className="block text-xs font-semibold text-slate-700">
+                    Màu nhận diện lớp
+                  </span>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {CLASS_COLOR_PRESETS.map((preset) => (
+                      <button
+                        key={preset.hex}
+                        type="button"
+                        onClick={() => setEditClsColor(preset.hex)}
+                        aria-label={preset.label}
+                        className={`h-7 w-7 rounded-full border-2 ${
+                          editClsColor === preset.hex
+                            ? 'border-slate-900 scale-110'
+                            : 'border-white'
+                        }`}
+                        style={{ backgroundColor: preset.hex }}
+                      />
+                    ))}
+                  </div>
+                </div>
+                <div className="sm:col-span-2 flex flex-wrap items-center gap-3 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={editClsUnlimited}
+                      onChange={(e) => setEditClsUnlimited(e.target.checked)}
+                      className="h-4 w-4 rounded border-slate-300"
+                    />
+                    Sức chứa không giới hạn
+                  </label>
+                  {!editClsUnlimited && (
+                    <input
+                      type="number"
+                      min={1}
+                      max={500}
+                      required
+                      aria-label="Sức chứa tối đa của lớp"
+                      value={editClsMaxCap}
+                      onChange={(e) => setEditClsMaxCap(e.target.value)}
+                      className="h-8 w-24 rounded border border-slate-300 bg-white px-2 text-sm tabular-nums"
+                    />
+                  )}
+                </div>
+              </div>
+
+              <div className="space-y-2 border-t border-slate-200 pt-3">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                    Lịch học hàng tuần ({editClsSchedules.length} ca)
+                  </h4>
+                  <button
+                    type="button"
+                    disabled={!selectedBranchInstructors[0]}
+                    onClick={() => {
+                      if (!selectedBranchInstructors[0]) return;
+                      setEditClsSchedules((prev) => [
+                        ...prev,
+                        {
+                          dayOfWeek: 4,
+                          startTime: '17:30',
+                          endTime: '19:00',
+                          roomName: 'Sân tập 1',
+                          instructorId: selectedBranchInstructors[0].id,
+                        },
+                      ]);
+                    }}
+                    className="rounded-md border border-[#0F2942] bg-white px-2.5 py-1 text-xs font-medium text-[#0F2942] hover:bg-slate-50 disabled:opacity-50"
+                  >
+                    + Thêm ca học
+                  </button>
+                </div>
+
+                {editClsSchedules.map((slot, idx) => (
+                  <div
+                    key={idx}
+                    className="grid gap-2 rounded-md border border-slate-200 bg-slate-50 p-2.5 sm:grid-cols-12"
+                  >
+                    <select
+                      aria-label="Thứ trong tuần"
+                      value={slot.dayOfWeek}
+                      onChange={(e) =>
+                        setEditClsSchedules((prev) =>
+                          prev.map((item, i) =>
+                            i === idx
+                              ? { ...item, dayOfWeek: Number(e.target.value) }
+                              : item,
+                          ),
+                        )
+                      }
+                      className="h-9 rounded border border-slate-300 bg-white px-2 text-xs sm:col-span-2"
+                    >
+                      {[2, 3, 4, 5, 6, 7, 1].map((day) => (
+                        <option key={day} value={day}>
+                          {formatDayOfWeekVn(day)}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="time"
+                      aria-label="Giờ bắt đầu"
+                      value={slot.startTime}
+                      onChange={(e) =>
+                        setEditClsSchedules((prev) =>
+                          prev.map((item, i) =>
+                            i === idx
+                              ? { ...item, startTime: e.target.value }
+                              : item,
+                          ),
+                        )
+                      }
+                      className="h-9 rounded border border-slate-300 bg-white px-2 text-xs tabular-nums sm:col-span-2"
+                    />
+                    <input
+                      type="time"
+                      aria-label="Giờ kết thúc"
+                      value={slot.endTime}
+                      onChange={(e) =>
+                        setEditClsSchedules((prev) =>
+                          prev.map((item, i) =>
+                            i === idx
+                              ? { ...item, endTime: e.target.value }
+                              : item,
+                          ),
+                        )
+                      }
+                      className="h-9 rounded border border-slate-300 bg-white px-2 text-xs tabular-nums sm:col-span-2"
+                    />
+                    <select
+                      aria-label="HLV phụ trách ca"
+                      value={slot.instructorId}
+                      onChange={(e) =>
+                        setEditClsSchedules((prev) =>
+                          prev.map((item, i) =>
+                            i === idx
+                              ? { ...item, instructorId: e.target.value }
+                              : item,
+                          ),
+                        )
+                      }
+                      className="h-9 rounded border border-slate-300 bg-white px-2 text-xs sm:col-span-3"
+                    >
+                      {selectedBranchInstructors.length === 0 ? (
+                        <option value="">Chưa có HLV hoạt động</option>
+                      ) : (
+                        selectedBranchInstructors.map((inst) => (
+                          <option key={inst.id} value={inst.id}>
+                            {cleanDisplayName(inst.user.fullName)}
+                          </option>
+                        ))
+                      )}
+                    </select>
+                    <input
+                      type="text"
+                      aria-label="Phòng / Sân tập"
+                      placeholder="Sân tập..."
+                      value={slot.roomName}
+                      onChange={(e) =>
+                        setEditClsSchedules((prev) =>
+                          prev.map((item, i) =>
+                            i === idx
+                              ? { ...item, roomName: e.target.value }
+                              : item,
+                          ),
+                        )
+                      }
+                      className="h-9 rounded border border-slate-300 bg-white px-2 text-xs sm:col-span-2"
+                    />
+                    <button
+                      type="button"
+                      disabled={editClsSchedules.length <= 1}
+                      onClick={() =>
+                        setEditClsSchedules((prev) =>
+                          prev.filter((_, i) => i !== idx),
+                        )
+                      }
+                      className="h-9 rounded border border-slate-300 bg-white px-2 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-40 sm:col-span-1"
+                    >
+                      Xóa
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex justify-end gap-2 border-t border-slate-200 pt-3">
+                <button
+                  type="button"
+                  disabled={savingClassEdit}
+                  onClick={() => setShowEditClassModal(false)}
+                  className="min-h-[38px] rounded-md border border-slate-300 bg-white px-4 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingClassEdit}
+                  className="min-h-[38px] rounded-md bg-[#0F2942] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#163A5C] disabled:opacity-60"
+                >
+                  {savingClassEdit ? 'Đang lưu...' : 'Lưu lớp & lịch tuần'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      <ConfirmModal
+        open={Boolean(cancellingSession)}
+        title="Hủy buổi học do CLB"
+        description={
+          cancellingSession
+            ? `Xác nhận hủy buổi học ngày ${formatDateVn(cancellingSession.sessionDate)} (${cancellingSession.startTime}–${cancellingSession.endTime})? Buổi học đã hủy sẽ khóa điểm danh và không tính vào chuỗi vắng của học viên.`
+            : ''
+        }
+        confirmLabel="Xác nhận hủy buổi"
+        variant="danger"
+        busy={Boolean(busySessionId)}
+        onConfirm={() => void confirmCancelSession()}
+        onCancel={() => setCancellingSession(null)}
+      />
+        </>
       )}
     </div>
   );
