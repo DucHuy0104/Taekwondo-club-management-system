@@ -4,7 +4,9 @@ export function formatVnd(amount: number | bigint): string {
 }
 
 export function formatDateVn(isoDate: string | Date): string {
+  if (!isoDate) return '—';
   const date = typeof isoDate === 'string' ? new Date(isoDate) : isoDate;
+  if (Number.isNaN(date.getTime())) return '—';
   return new Intl.DateTimeFormat('vi-VN', {
     timeZone: 'Asia/Ho_Chi_Minh',
     day: '2-digit',
@@ -14,7 +16,9 @@ export function formatDateVn(isoDate: string | Date): string {
 }
 
 export function formatDateTimeVn(isoDate: string | Date): string {
+  if (!isoDate) return '—';
   const date = typeof isoDate === 'string' ? new Date(isoDate) : isoDate;
+  if (Number.isNaN(date.getTime())) return '—';
   return new Intl.DateTimeFormat('vi-VN', {
     timeZone: 'Asia/Ho_Chi_Minh',
     day: '2-digit',

@@ -137,6 +137,38 @@ export async function createTuitionPlan(payload: {
   });
 }
 
+export async function updateTuitionPlan(
+  id: string,
+  payload: {
+    name?: string;
+    priceVnd?: number;
+    isActive?: boolean;
+  },
+) {
+  return apiFetch<TuitionPlanItem>(
+    `/billing/plans/${encodeURIComponent(id)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export async function fetchInvoices(params?: {
+  billingPeriod?: string;
+  branchId?: string;
+  status?: InvoiceStatus;
+  studentId?: string;
+}) {
+  const qs = new URLSearchParams();
+  if (params?.billingPeriod) qs.set('billingPeriod', params.billingPeriod);
+  if (params?.branchId) qs.set('branchId', params.branchId);
+  if (params?.status) qs.set('status', params.status);
+  if (params?.studentId) qs.set('studentId', params.studentId);
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  return apiFetch<{ items: InvoiceItem[] }>(`/billing/invoices${suffix}`);
+}
+
 export async function fetchSubscriptions(branchId?: string) {
   const qs = new URLSearchParams();
   if (branchId) qs.set('branchId', branchId);

@@ -24,6 +24,7 @@ import { Roles } from '../identity-access/decorators/roles.decorator';
 import { JwtAuthGuard } from '../identity-access/guards/jwt-auth.guard';
 import { RolesGuard } from '../identity-access/guards/roles.guard';
 import { CreateStudentDto } from './dto/create-student.dto';
+import { ProvisionStudentAccountDto } from './dto/family.dto';
 import { UpdateStudentDto } from './dto/update-student.dto';
 import { StudentsService } from './students.service';
 
@@ -40,6 +41,20 @@ export class StudentsController {
   })
   getCatalog() {
     return this.studentsService.getCatalog();
+  }
+
+  @Get('summary')
+  @Roles(RoleCode.ADMIN, RoleCode.INSTRUCTOR, RoleCode.PARENT, RoleCode.STUDENT)
+  @ApiOperation({
+    summary:
+      'Tổng hợp sĩ số theo trạng thái và phân bố cấp đai theo phạm vi phân quyền (BR-07, GAP-03)',
+  })
+  @ApiQuery({ name: 'branchId', required: false })
+  getSummary(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Query('branchId') branchId?: string,
+  ) {
+    return this.studentsService.getSummary(actor, branchId);
   }
 
   @Get()
@@ -114,5 +129,20 @@ export class StudentsController {
     @Req() req: Request,
   ) {
     return this.studentsService.archive(id, actor, req.ip);
+  }
+
+  @Post(':id/account')
+  @Roles(RoleCode.ADMIN)
+  @ApiOperation({
+    summary:
+      'Cấp tài khoản đăng nhập độc lập (STUDENT) cho võ sinh đủ tuổi tối thiểu (FR-06, BR-04)',
+  })
+  provisionAccount(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ProvisionStudentAccountDto,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.studentsService.provisionAccount(id, dto, actor, req.ip);
   }
 }

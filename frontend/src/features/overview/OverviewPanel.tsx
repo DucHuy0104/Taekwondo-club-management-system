@@ -18,17 +18,30 @@ import {
   TrainingClassItem,
 } from '@/features/classes/api';
 import { formatDayOfWeekVn } from '@/features/classes/class-utils';
-import { fetchStudents, StudentItem } from '@/features/students/api';
+import {
+  fetchStudentSummary,
+  StudentSummaryResponse,
+} from '@/features/students/api';
 import { formatDateTimeVn, formatDateVn, formatVnd } from '@/shared/utils/format';
 import {
   formatAuditActionVn,
   summarizeClasses,
-  summarizeStudents,
 } from './overview-utils';
+
+const EMPTY_STUDENT_SUMMARY: StudentSummaryResponse = {
+  total: 0,
+  active: 0,
+  pendingOrTrial: 0,
+  onHold: 0,
+  locked: 0,
+  archived: 0,
+  beltDistribution: [],
+};
 
 export type OverviewTargetTab =
   | 'students'
   | 'classes'
+  | 'attendance'
   | 'billing'
   | 'users'
   | 'audit';
@@ -47,7 +60,9 @@ export function OverviewPanel({
 }: OverviewPanelProps) {
   const currentMonth = getCurrentVnMonthString();
   const [loading, setLoading] = useState(true);
-  const [students, setStudents] = useState<StudentItem[]>([]);
+  const [studentStats, setStudentStats] = useState<StudentSummaryResponse>(
+    EMPTY_STUDENT_SUMMARY,
+  );
   const [classes, setClasses] = useState<TrainingClassItem[]>([]);
   const [instructors, setInstructors] = useState<InstructorItem[]>([]);
   const [accounting, setAccounting] =
@@ -59,9 +74,9 @@ export function OverviewPanel({
     setLoading(true);
     setError(null);
     try {
-      const [studentsRes, classesRes, instructorsRes, accountingRes, auditRes] =
+      const [summaryRes, classesRes, instructorsRes, accountingRes, auditRes] =
         await Promise.all([
-          fetchStudents().catch(() => ({ items: [] as StudentItem[] })),
+          fetchStudentSummary().catch(() => EMPTY_STUDENT_SUMMARY),
           canViewClasses
             ? fetchClasses().catch(() => ({ items: [] as TrainingClassItem[] }))
             : Promise.resolve({ items: [] as TrainingClassItem[] }),
@@ -72,11 +87,13 @@ export function OverviewPanel({
             ? fetchMonthlyAccounting(currentMonth).catch(() => null)
             : Promise.resolve(null),
           isAdmin
-            ? fetchAuditLogs().catch(() => ({ items: [] as AuditLogItem[] }))
+            ? fetchAuditLogs({ page: 1, pageSize: 6 }).catch(() => ({
+                items: [] as AuditLogItem[],
+              }))
             : Promise.resolve({ items: [] as AuditLogItem[] }),
         ]);
 
-      setStudents(studentsRes.items);
+      setStudentStats(summaryRes);
       setClasses(classesRes.items);
       setInstructors(instructorsRes.items);
       setAccounting(accountingRes);
@@ -92,7 +109,6 @@ export function OverviewPanel({
     loadOverview();
   }, [loadOverview]);
 
-  const studentStats = summarizeStudents(students);
   const classStats = summarizeClasses(classes);
 
   const unpaidInvoices = accounting
@@ -358,7 +374,7 @@ export function OverviewPanel({
 
         {/* Right Column: Actions, Belt Breakdown, Activity */}
         <div className="space-y-4 lg:col-span-4">
-          {isAdmin && (
+          {(isAdmin || canViewClasses) && (
             <section className="rounded-lg border border-slate-200 bg-white p-4">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-semibold text-slate-900">
@@ -374,27 +390,40 @@ export function OverviewPanel({
                 </button>
               </div>
               <div className="mt-3 grid gap-2">
-                <button
-                  type="button"
-                  onClick={() => onNavigateTab('students')}
-                  className="min-h-[38px] w-full rounded-md bg-[#0F2942] px-3 py-2 text-left text-xs font-medium text-white hover:bg-[#163A5C]"
-                >
-                  + Tiếp nhận học viên mới
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onNavigateTab('billing')}
-                  className="min-h-[38px] w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-left text-xs font-medium text-slate-800 hover:bg-slate-50"
-                >
-                  Thu học phí & Sổ quỹ tháng {currentMonth}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onNavigateTab('classes')}
-                  className="min-h-[38px] w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-left text-xs font-medium text-slate-800 hover:bg-slate-50"
-                >
-                  + Mở lớp tập mới
-                </button>
+                {canViewClasses && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('attendance')}
+                    className="min-h-[44px] w-full rounded-md bg-[#0F2942] px-3 py-2 text-left text-xs font-semibold text-white hover:bg-[#163A5C]"
+                  >
+                    Điểm danh buổi học hôm nay
+                  </button>
+                )}
+                {isAdmin && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => onNavigateTab('students')}
+                      className="min-h-[38px] w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-left text-xs font-medium text-slate-800 hover:bg-slate-50"
+                    >
+                      + Tiếp nhận học viên mới
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onNavigateTab('billing')}
+                      className="min-h-[38px] w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-left text-xs font-medium text-slate-800 hover:bg-slate-50"
+                    >
+                      Thu học phí & Sổ quỹ tháng {currentMonth}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onNavigateTab('classes')}
+                      className="min-h-[38px] w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-left text-xs font-medium text-slate-800 hover:bg-slate-50"
+                    >
+                      + Mở lớp tập mới
+                    </button>
+                  </>
+                )}
               </div>
             </section>
           )}

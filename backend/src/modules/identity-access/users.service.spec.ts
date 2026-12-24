@@ -181,4 +181,21 @@ describe('UsersService (FR-02, BR-06)', () => {
       service.update('missing-id', { status: UserStatus.locked }, adminActor),
     ).rejects.toThrow(NotFoundException);
   });
+
+  it('GAP-06: safely defaults invalid/NaN pagination params in list()', async () => {
+    prisma.user.findMany.mockResolvedValue([]);
+    prisma.user.count.mockResolvedValue(0);
+
+    const res = await service.list(Number('abc'), Number('xyz'));
+
+    expect(res.pagination).toEqual({
+      page: 1,
+      pageSize: 20,
+      total: 0,
+      totalPages: 0,
+    });
+    expect(prisma.user.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ skip: 0, take: 20 }),
+    );
+  });
 });

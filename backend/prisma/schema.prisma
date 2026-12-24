@@ -467,6 +467,7 @@ model Attendance {
   markedByUserId String           @map("marked_by_user_id") @db.Uuid
   status         AttendanceStatus
   trainingNote   String?          @map("training_note") @db.Text
+  checkedInAt    DateTime?        @map("checked_in_at") @db.Timestamptz
   createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz
   updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz
 
@@ -542,7 +543,9 @@ model Invoice {
   payments      Payment[]
   attempts      PaymentAttempt[]
 
-  @@unique([studentId, invoiceType, billingPeriod])
+  // Partial unique index for non-void recurring invoices (BR-02, GAP-02)
+  // is enforced in migration 20261224151000_partial_unique_recurring_invoice
+  @@index([studentId, invoiceType, billingPeriod])
   @@index([branchId, status, dueDate])
   @@map("invoices")
 }

@@ -19,8 +19,14 @@ export class UsersService {
   ) {}
 
   async list(page = 1, pageSize = 20) {
-    const safePage = Math.max(1, page);
-    const safeSize = Math.min(100, Math.max(1, pageSize));
+    const rawPage = Number(page);
+    const safePage = Number.isFinite(rawPage)
+      ? Math.min(10_000, Math.max(1, Math.floor(rawPage)))
+      : 1;
+    const rawSize = Number(pageSize);
+    const safeSize = Number.isFinite(rawSize)
+      ? Math.min(100, Math.max(1, Math.floor(rawSize)))
+      : 20;
 
     const [users, total] = await Promise.all([
       this.prisma.user.findMany({

@@ -48,8 +48,8 @@ services:
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
       DATABASE_URL: postgresql://${POSTGRES_USER:-taekwondo}:${POSTGRES_PASSWORD:-taekwondo_dev_pass}@postgres:5432/${POSTGRES_DB:-taekwondo_db}?schema=public
       REDIS_URL: redis://redis:6379
-      JWT_SECRET: ${JWT_SECRET:-taekwondo_dev_jwt_secret}
-      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-taekwondo_dev_refresh_secret}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-taekwondo_local_access_secret_change_in_prod}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-taekwondo_local_refresh_secret_change_in_prod}
     ports:
       - "${BACKEND_PORT:-4000}:4000"
     healthcheck:

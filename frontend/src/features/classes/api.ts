@@ -5,16 +5,41 @@ export type ClassStatus = 'open' | 'active' | 'paused' | 'closed';
 export interface InstructorItem {
   id: string;
   branchId: string;
+  status?: 'active' | 'inactive';
+  certificates?: string[] | null;
+  branch?: { id: string; code: string; name: string };
   user: {
     id: string;
     fullName: string;
     email: string | null;
     phone: string | null;
+    status?: string;
   };
   beltRank?: {
+    id?: string;
+    code?: string;
     name: string;
     colorHex: string;
   } | null;
+}
+
+export interface CreateInstructorPayload {
+  branchId: string;
+  fullName: string;
+  email: string;
+  phone?: string;
+  password: string;
+  beltRankId?: string;
+  certificates?: string[];
+}
+
+export interface UpdateInstructorPayload {
+  fullName?: string;
+  phone?: string | null;
+  beltRankId?: string | null;
+  certificates?: string[];
+  branchId?: string;
+  status?: 'active' | 'inactive';
 }
 
 export interface ClassScheduleItem {
@@ -38,6 +63,7 @@ export interface TrainingClassItem {
   branch: { id: string; code: string; name: string };
   activeEnrollmentCount: number;
   waitingListCount: number;
+  enrolledStudentIds?: string[];
   schedules: ClassScheduleItem[];
 }
 
@@ -77,8 +103,10 @@ export interface ClassSessionItem {
   startTime: string;
   endTime: string;
   status: 'scheduled' | 'completed' | 'cancelled_by_club';
-  instructor: { user: { fullName: string } };
-  substituteInstructor?: { user: { fullName: string } } | null;
+  instructorId?: string;
+  substituteInstructorId?: string | null;
+  instructor: { id?: string; user: { fullName: string } };
+  substituteInstructor?: { id?: string; user: { fullName: string } } | null;
 }
 
 export interface CreateClassPayload {
@@ -96,13 +124,46 @@ export interface CreateClassPayload {
   }>;
 }
 
-export async function fetchInstructors() {
-  return apiFetch<{ items: InstructorItem[] }>('/classes/instructors');
+export async function fetchInstructors(branchId?: string) {
+  const qs = branchId ? `?branchId=${encodeURIComponent(branchId)}` : '';
+  return apiFetch<{ items: InstructorItem[] }>(`/classes/instructors${qs}`);
 }
 
-export async function fetchClasses(search?: string) {
-  const qs = search ? `?search=${encodeURIComponent(search)}` : '';
-  return apiFetch<{ items: TrainingClassItem[] }>(`/classes${qs}`);
+export async function createInstructor(payload: CreateInstructorPayload) {
+  return apiFetch<InstructorItem>('/classes/instructors', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateInstructor(
+  id: string,
+  payload: UpdateInstructorPayload,
+) {
+  return apiFetch<{ instructor: InstructorItem; message: string }>(
+    `/classes/instructors/${encodeURIComponent(id)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export async function fetchClasses(
+  searchOrParams?:
+    | string
+    | { search?: string; studentId?: string; branchId?: string },
+) {
+  const qs = new URLSearchParams();
+  if (typeof searchOrParams === 'string') {
+    if (searchOrParams) qs.set('search', searchOrParams);
+  } else if (searchOrParams) {
+    if (searchOrParams.search) qs.set('search', searchOrParams.search);
+    if (searchOrParams.studentId) qs.set('studentId', searchOrParams.studentId);
+    if (searchOrParams.branchId) qs.set('branchId', searchOrParams.branchId);
+  }
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  return apiFetch<{ items: TrainingClassItem[] }>(`/classes${suffix}`);
 }
 
 export async function createClass(payload: CreateClassPayload) {
@@ -166,6 +227,41 @@ export async function promoteWaitingListEntry(
 
 export async function fetchClassSessions(classId: string) {
   return apiFetch<{ items: ClassSessionItem[] }>(`/classes/${classId}/sessions`);
+}
+
+export async function updateClassSchedules(
+  classId: string,
+  schedules: Array<{
+    dayOfWeek: number;
+    startTime: string;
+    endTime: string;
+    instructorId: string;
+    roomName?: string;
+  }>,
+) {
+  return apiFetch<{ class: TrainingClassItem; message: string }>(
+    `/classes/${encodeURIComponent(classId)}/schedules`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({ schedules }),
+    },
+  );
+}
+
+export async function updateClassSession(
+  sessionId: string,
+  payload: {
+    substituteInstructorId?: string | null;
+    status?: 'scheduled' | 'completed' | 'cancelled_by_club';
+  },
+) {
+  return apiFetch<ClassSessionItem>(
+    `/classes/sessions/${encodeURIComponent(sessionId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    },
+  );
 }
 
 export async function generateClassSessions(

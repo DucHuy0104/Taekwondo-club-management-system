@@ -62,6 +62,33 @@ export class GlobalHttpExceptionFilter implements ExceptionFilter {
               : [],
         };
       }
+    } else if (this.isPrismaKnownError(exception)) {
+      if (exception.code === 'P2002') {
+        status = HttpStatus.CONFLICT;
+        body = {
+          code: 'CONFLICT',
+          message: 'Dữ liệu đã tồn tại trong hệ thống.',
+          details: [],
+        };
+      } else if (exception.code === 'P2003') {
+        status = HttpStatus.BAD_REQUEST;
+        body = {
+          code: 'INVALID_REFERENCE',
+          message: 'Dữ liệu tham chiếu không hợp lệ hoặc không tồn tại.',
+          details: [],
+        };
+      } else if (exception.code === 'P2025') {
+        status = HttpStatus.NOT_FOUND;
+        body = {
+          code: 'NOT_FOUND',
+          message: 'Không tìm thấy dữ liệu yêu cầu.',
+          details: [],
+        };
+      } else {
+        this.logger.error(
+          `Prisma error ${exception.code} on ${request?.method ?? 'UNKNOWN'} ${request?.url ?? ''}`,
+        );
+      }
     } else {
       const errMessage =
         exception instanceof Error ? exception.message : String(exception);
@@ -71,5 +98,16 @@ export class GlobalHttpExceptionFilter implements ExceptionFilter {
     }
 
     response.status(status).json(body);
+  }
+
+  private isPrismaKnownError(
+    exception: unknown,
+  ): exception is { code: string; name?: string } {
+    if (!exception || typeof exception !== 'object') return false;
+    const rec = exception as Record<string, unknown>;
+    return (
+      typeof rec.code === 'string' &&
+      /^P2\d{3}$/.test(rec.code)
+    );
   }
 }

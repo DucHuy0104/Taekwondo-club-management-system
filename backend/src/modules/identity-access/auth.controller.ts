@@ -62,9 +62,12 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
+    const cookies = (req as Request & { cookies?: Record<string, string> })
+      .cookies;
+    const refreshToken = cookies?.refresh_token;
     res.clearCookie('access_token', { path: '/' });
     res.clearCookie('refresh_token', { path: '/' });
-    return this.authService.logout(user, req.ip);
+    return this.authService.logout(user, req.ip, refreshToken);
   }
 
   @Get('me')

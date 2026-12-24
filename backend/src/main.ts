@@ -9,6 +9,12 @@ import { BigIntSerializerInterceptor } from './common/interceptors/bigint-serial
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 
+  // Respect X-Forwarded-For behind Nginx / VPS reverse proxy (GAP-05)
+  const httpAdapter = app.getHttpAdapter().getInstance() as {
+    set?: (setting: string, val: unknown) => void;
+  };
+  httpAdapter.set?.('trust proxy', 1);
+
   app.use(cookieParser());
   app.setGlobalPrefix('api/v1');
 

@@ -9,6 +9,9 @@ import {
   ClassStatus,
   EnrollmentStatus,
   Prisma,
+  RecordStatus,
+  StudentStatus,
+  UserStatus,
   WaitingListStatus,
 } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
@@ -22,17 +25,23 @@ import {
 import {
   EnrollStudentDto,
   GenerateSessionsDto,
+  ReplaceClassSchedulesDto,
   TransferStudentDto,
   UpdateClassDto,
+  UpdateInstructorDto,
   UpdateSessionDto,
 } from './dto/class-operations.dto';
 import { CreateClassDto } from './dto/create-class.dto';
 import { CreateInstructorDto } from './dto/create-instructor.dto';
 
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export interface ListClassesQuery {
   branchId?: string;
   status?: ClassStatus;
   search?: string;
+  studentId?: string;
 }
 
 @Injectable()
@@ -46,23 +55,189 @@ export class ClassesService {
   // 1. Instructors (FR-09, BR-08)
   // ==========================================
 
-  async listInstructors(branchId?: string) {
-    const where: Prisma.InstructorWhereInput = { status: 'active' };
+  async listInstructors(branchId?: string, status?: RecordStatus) {
+    const where: Prisma.InstructorWhereInput = {};
+    if (status) {
+      where.status = status;
+    }
     if (branchId) {
       where.branchId = branchId;
     }
 
     const items = await this.prisma.instructor.findMany({
       where,
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
       include: {
         branch: { select: { id: true, code: true, name: true } },
         beltRank: { select: { id: true, code: true, name: true, colorHex: true } },
-        user: { select: { id: true, fullName: true, email: true, phone: true } },
+        user: {
+          select: {
+            id: true,
+            fullName: true,
+            email: true,
+            phone: true,
+            status: true,
+          },
+        },
       },
     });
 
     return { items };
+  }
+
+  async updateInstructor(
+    id: string,
+    dto: UpdateInstructorDto,
+    actor: AuthenticatedUser,
+    ipAddress?: string | null,
+  ) {
+    const existing = await this.prisma.instructor.findUnique({
+      where: { id },
+      include: {
+        user: {
+          select: { id: true, fullName: true, phone: true, status: true },
+        },
+      },
+    });
+    if (!existing) {
+      throw new NotFoundException({
+        code: 'INSTRUCTOR_NOT_FOUND',
+        message: 'Không tìm thấy hồ sơ huấn luyện viên.',
+        details: [],
+      });
+    }
+
+    if (dto.branchId !== undefined) {
+      const branch = await this.prisma.branch.findUnique({
+        where: { id: dto.branchId },
+        select: { id: true, status: true },
+      });
+      if (!branch || branch.status !== RecordStatus.active) {
+        throw new NotFoundException({
+          code: 'BRANCH_NOT_FOUND',
+          message: 'Chi nhánh không tồn tại hoặc đang ngừng hoạt động.',
+          details: [],
+        });
+      }
+    }
+
+    if (dto.beltRankId) {
+      const belt = await this.prisma.beltRank.findUnique({
+        where: { id: dto.beltRankId },
+        select: { id: true },
+      });
+      if (!belt) {
+        throw new NotFoundException({
+          code: 'BELT_RANK_NOT_FOUND',
+          message: 'Không tìm thấy cấp đai đã chọn.',
+          details: [],
+        });
+      }
+    }
+
+    const nextPhone =
+      dto.phone !== undefined ? dto.phone?.trim() || null : undefined;
+    if (nextPhone) {
+      const conflictUser = await this.prisma.user.findFirst({
+        where: {
+          id: { not: existing.userId },
+          phone: nextPhone,
+        },
+        select: { id: true },
+      });
+      if (conflictUser) {
+        throw new ConflictException({
+          code: 'USER_ALREADY_EXISTS',
+          message: 'Số điện thoại này đã được sử dụng cho tài khoản khác.',
+          details: [],
+        });
+      }
+    }
+
+    const nextFullName =
+      dto.fullName !== undefined ? dto.fullName.trim() : undefined;
+    const nextUserStatus =
+      dto.status !== undefined
+        ? dto.status === RecordStatus.active
+          ? UserStatus.active
+          : UserStatus.inactive
+        : undefined;
+
+    const instructor = await this.prisma.$transaction(async (tx) => {
+      if (
+        nextFullName !== undefined ||
+        nextPhone !== undefined ||
+        nextUserStatus !== undefined
+      ) {
+        await tx.user.update({
+          where: { id: existing.userId },
+          data: {
+            ...(nextFullName !== undefined ? { fullName: nextFullName } : {}),
+            ...(nextPhone !== undefined ? { phone: nextPhone } : {}),
+            ...(nextUserStatus !== undefined ? { status: nextUserStatus } : {}),
+          },
+        });
+      }
+
+      return tx.instructor.update({
+        where: { id },
+        data: {
+          ...(dto.branchId !== undefined ? { branchId: dto.branchId } : {}),
+          ...(dto.beltRankId !== undefined
+            ? { beltRankId: dto.beltRankId }
+            : {}),
+          ...(dto.certificates !== undefined
+            ? {
+                certificates: dto.certificates
+                  .map((c) => c.trim())
+                  .filter(Boolean),
+              }
+            : {}),
+          ...(dto.status !== undefined ? { status: dto.status } : {}),
+        },
+        include: {
+          branch: { select: { id: true, code: true, name: true } },
+          beltRank: {
+            select: { id: true, code: true, name: true, colorHex: true },
+          },
+          user: {
+            select: {
+              id: true,
+              fullName: true,
+              email: true,
+              phone: true,
+              status: true,
+            },
+          },
+        },
+      });
+    });
+
+    await this.auditService.log({
+      actorId: actor.userId,
+      actorRole: actor.roles[0] ?? RoleCode.ADMIN,
+      action: 'INSTRUCTOR_UPDATED',
+      entityType: 'instructor',
+      entityId: id,
+      beforeData: {
+        branchId: existing.branchId,
+        beltRankId: existing.beltRankId,
+        status: existing.status,
+        fullName: existing.user.fullName,
+      },
+      afterData: {
+        branchId: instructor.branchId,
+        beltRankId: instructor.beltRankId,
+        status: instructor.status,
+        fullName: instructor.user.fullName,
+      },
+      ipAddress: ipAddress ?? null,
+    });
+
+    return {
+      instructor,
+      message: 'Đã cập nhật hồ sơ huấn luyện viên thành công.',
+    };
   }
 
   async createInstructor(
@@ -150,34 +325,135 @@ export class ClassesService {
   // ==========================================
 
   async listClasses(actor: AuthenticatedUser, query: ListClassesQuery) {
-    const where: Prisma.TrainingClassWhereInput = {};
+    const andConditions: Prisma.TrainingClassWhereInput[] = [];
+    const studentId = query.studentId?.trim() || undefined;
+
+    if (studentId && !UUID_REGEX.test(studentId)) {
+      throw new BadRequestException({
+        code: 'INVALID_UUID',
+        message: 'Tham số studentId phải là UUID hợp lệ.',
+        details: [{ field: 'studentId' }],
+      });
+    }
 
     if (query.status) {
-      where.status = query.status;
+      andConditions.push({ status: query.status });
     }
     if (query.search?.trim()) {
       const term = query.search.trim();
-      where.OR = [
-        { name: { contains: term, mode: 'insensitive' } },
-        { code: { contains: term, mode: 'insensitive' } },
-        { targetGroup: { contains: term, mode: 'insensitive' } },
-      ];
+      andConditions.push({
+        OR: [
+          { name: { contains: term, mode: 'insensitive' } },
+          { code: { contains: term, mode: 'insensitive' } },
+          { targetGroup: { contains: term, mode: 'insensitive' } },
+        ],
+      });
     }
 
-    if (actor.roles.includes(RoleCode.INSTRUCTOR) && !actor.roles.includes(RoleCode.ADMIN)) {
-      where.schedules = {
-        some: {
-          instructor: { userId: actor.userId },
+    let scopedEnrollmentFilter: Prisma.EnrollmentWhereInput | null = null;
+
+    if (actor.roles.includes(RoleCode.ADMIN)) {
+      if (query.branchId) {
+        andConditions.push({ branchId: query.branchId });
+      }
+      if (studentId) {
+        andConditions.push({
+          enrollments: {
+            some: {
+              studentId,
+              status: EnrollmentStatus.active,
+            },
+          },
+        });
+      }
+    } else if (actor.roles.includes(RoleCode.INSTRUCTOR)) {
+      andConditions.push({
+        schedules: {
+          some: {
+            instructor: { userId: actor.userId },
+          },
+        },
+      });
+      if (studentId) {
+        andConditions.push({
+          enrollments: {
+            some: {
+              studentId,
+              status: EnrollmentStatus.active,
+            },
+          },
+        });
+      }
+    } else if (actor.roles.includes(RoleCode.PARENT)) {
+      if (studentId) {
+        const ownChild = await this.prisma.student.findFirst({
+          where: {
+            id: studentId,
+            status: { not: StudentStatus.archived },
+            familyAccount: { userId: actor.userId },
+          },
+          select: { id: true },
+        });
+        if (!ownChild) {
+          throw new ForbiddenException({
+            code: 'SCOPE_FORBIDDEN',
+            message: 'Bạn không có quyền xem lớp học của võ sinh này.',
+            details: [],
+          });
+        }
+      }
+
+      scopedEnrollmentFilter = {
+        status: EnrollmentStatus.active,
+        ...(studentId ? { studentId } : {}),
+        student: {
+          status: { not: StudentStatus.archived },
+          familyAccount: { userId: actor.userId },
         },
       };
-    } else if (query.branchId) {
-      where.branchId = query.branchId;
-    } else if (
-      !actor.roles.includes(RoleCode.ADMIN) &&
-      actor.branchIds.length > 0
-    ) {
-      where.branchId = { in: actor.branchIds };
+      andConditions.push({
+        enrollments: { some: scopedEnrollmentFilter },
+      });
+    } else if (actor.roles.includes(RoleCode.STUDENT)) {
+      if (studentId) {
+        const ownStudent = await this.prisma.student.findFirst({
+          where: {
+            id: studentId,
+            userId: actor.userId,
+            status: { not: StudentStatus.archived },
+          },
+          select: { id: true },
+        });
+        if (!ownStudent) {
+          throw new ForbiddenException({
+            code: 'SCOPE_FORBIDDEN',
+            message: 'Bạn không có quyền xem lớp học của võ sinh này.',
+            details: [],
+          });
+        }
+      }
+
+      scopedEnrollmentFilter = {
+        status: EnrollmentStatus.active,
+        ...(studentId ? { studentId } : {}),
+        student: {
+          status: { not: StudentStatus.archived },
+          userId: actor.userId,
+        },
+      };
+      andConditions.push({
+        enrollments: { some: scopedEnrollmentFilter },
+      });
+    } else {
+      throw new ForbiddenException({
+        code: 'INSUFFICIENT_PERMISSION',
+        message: 'Bạn không có quyền xem danh sách lớp học.',
+        details: [],
+      });
     }
+
+    const where: Prisma.TrainingClassWhereInput =
+      andConditions.length > 0 ? { AND: andConditions } : {};
 
     const classes = await this.prisma.trainingClass.findMany({
       where,
@@ -194,6 +470,14 @@ export class ClassesService {
             },
           },
         },
+        ...(scopedEnrollmentFilter
+          ? {
+              enrollments: {
+                where: scopedEnrollmentFilter,
+                select: { studentId: true },
+              },
+            }
+          : {}),
         _count: {
           select: {
             enrollments: { where: { status: EnrollmentStatus.active } },
@@ -204,28 +488,39 @@ export class ClassesService {
     });
 
     return {
-      items: classes.map((cls) => ({
-        id: cls.id,
-        code: cls.code,
-        name: cls.name,
-        targetGroup: cls.targetGroup,
-        maxCapacity: cls.maxCapacity,
-        colorHex: cls.colorHex,
-        status: cls.status,
-        branch: cls.branch,
-        activeEnrollmentCount: cls._count.enrollments,
-        waitingListCount: cls._count.waitingLists,
-        schedules: cls.schedules.map((sc) => ({
-          id: sc.id,
-          dayOfWeek: sc.dayOfWeek,
-          startTime: sc.startTime,
-          endTime: sc.endTime,
-          roomName: sc.roomName,
-          instructorId: sc.instructorId,
-          instructorName: sc.instructor.user.fullName,
-        })),
-        createdAt: cls.createdAt,
-      })),
+      items: classes.map((cls) => {
+        const scopedEnrollments =
+          'enrollments' in cls && Array.isArray(cls.enrollments)
+            ? (cls.enrollments as Array<{ studentId: string }>)
+            : [];
+        const enrolledStudentIds = Array.from(
+          new Set(scopedEnrollments.map((e) => e.studentId)),
+        );
+
+        return {
+          id: cls.id,
+          code: cls.code,
+          name: cls.name,
+          targetGroup: cls.targetGroup,
+          maxCapacity: cls.maxCapacity,
+          colorHex: cls.colorHex,
+          status: cls.status,
+          branch: cls.branch,
+          activeEnrollmentCount: cls._count.enrollments,
+          waitingListCount: cls._count.waitingLists,
+          enrolledStudentIds,
+          schedules: cls.schedules.map((sc) => ({
+            id: sc.id,
+            dayOfWeek: sc.dayOfWeek,
+            startTime: sc.startTime,
+            endTime: sc.endTime,
+            roomName: sc.roomName,
+            instructorId: sc.instructorId,
+            instructorName: sc.instructor.user.fullName,
+          })),
+          createdAt: cls.createdAt,
+        };
+      }),
     };
   }
 
@@ -243,6 +538,45 @@ export class ClassesService {
             details: [slot],
           });
         }
+      }
+    }
+
+    const branch = await this.prisma.branch.findUnique({
+      where: { id: dto.branchId },
+      select: { id: true, status: true },
+    });
+    if (!branch || branch.status !== 'active') {
+      throw new NotFoundException({
+        code: 'BRANCH_NOT_FOUND',
+        message: 'Chi nhánh không tồn tại hoặc đang ngừng hoạt động.',
+        details: [],
+      });
+    }
+
+    if (dto.schedules && dto.schedules.length > 0) {
+      const uniqueInstructorIds = Array.from(
+        new Set(dto.schedules.map((s) => s.instructorId)),
+      );
+      const validInstructors = await this.prisma.instructor.findMany({
+        where: {
+          id: { in: uniqueInstructorIds },
+          status: 'active',
+        },
+        select: { id: true, branchId: true },
+      });
+      if (validInstructors.length !== uniqueInstructorIds.length) {
+        throw new NotFoundException({
+          code: 'INSTRUCTOR_NOT_FOUND',
+          message: 'Huấn luyện viên được phân công không tồn tại hoặc đang ngừng hoạt động.',
+          details: [],
+        });
+      }
+      if (validInstructors.some((inst) => inst.branchId !== dto.branchId)) {
+        throw new BadRequestException({
+          code: 'BRANCH_MISMATCH',
+          message: 'Huấn luyện viên phải thuộc cùng chi nhánh với lớp học.',
+          details: [],
+        });
       }
     }
 
@@ -378,6 +712,137 @@ export class ClassesService {
     });
 
     return updated;
+  }
+
+  async replaceClassSchedules(
+    classId: string,
+    dto: ReplaceClassSchedulesDto,
+    actor: AuthenticatedUser,
+    ipAddress?: string | null,
+  ) {
+    for (const slot of dto.schedules) {
+      if (slot.startTime >= slot.endTime) {
+        throw new BadRequestException({
+          code: 'INVALID_TIME_RANGE',
+          message: 'Giờ bắt đầu ca học phải nhỏ hơn giờ kết thúc.',
+          details: [slot],
+        });
+      }
+    }
+
+    const existingClass = await this.prisma.trainingClass.findUnique({
+      where: { id: classId },
+      include: { schedules: { select: { id: true } } },
+    });
+    if (!existingClass) {
+      throw new NotFoundException({
+        code: 'CLASS_NOT_FOUND',
+        message: 'Không tìm thấy lớp học.',
+        details: [],
+      });
+    }
+
+    const uniqueInstructorIds = Array.from(
+      new Set(dto.schedules.map((s) => s.instructorId)),
+    );
+    const validInstructors = await this.prisma.instructor.findMany({
+      where: {
+        id: { in: uniqueInstructorIds },
+        status: RecordStatus.active,
+      },
+      select: { id: true, branchId: true },
+    });
+
+    if (validInstructors.length !== uniqueInstructorIds.length) {
+      throw new NotFoundException({
+        code: 'INSTRUCTOR_NOT_FOUND',
+        message:
+          'Huấn luyện viên được phân công không tồn tại hoặc đang ngừng hoạt động.',
+        details: [],
+      });
+    }
+
+    if (
+      validInstructors.some((inst) => inst.branchId !== existingClass.branchId)
+    ) {
+      throw new BadRequestException({
+        code: 'BRANCH_MISMATCH',
+        message: 'Huấn luyện viên phải thuộc cùng chi nhánh với lớp học.',
+        details: [],
+      });
+    }
+
+    const updatedClass = await this.prisma.$transaction(async (tx) => {
+      await tx.classSchedule.deleteMany({ where: { classId } });
+      await tx.classSchedule.createMany({
+        data: dto.schedules.map((slot) => ({
+          classId,
+          instructorId: slot.instructorId,
+          dayOfWeek: slot.dayOfWeek,
+          startTime: slot.startTime,
+          endTime: slot.endTime,
+          roomName: slot.roomName?.trim() || null,
+        })),
+      });
+
+      return tx.trainingClass.findUniqueOrThrow({
+        where: { id: classId },
+        include: {
+          branch: { select: { id: true, code: true, name: true } },
+          schedules: {
+            orderBy: [{ dayOfWeek: 'asc' }, { startTime: 'asc' }],
+            include: {
+              instructor: {
+                include: { user: { select: { id: true, fullName: true } } },
+              },
+            },
+          },
+          _count: {
+            select: {
+              enrollments: { where: { status: EnrollmentStatus.active } },
+              waitingLists: { where: { status: WaitingListStatus.waiting } },
+            },
+          },
+        },
+      });
+    });
+
+    await this.auditService.log({
+      actorId: actor.userId,
+      actorRole: actor.roles[0] ?? RoleCode.ADMIN,
+      action: 'CLASS_SCHEDULES_UPDATED',
+      entityType: 'class',
+      entityId: classId,
+      beforeData: { scheduleCount: existingClass.schedules.length },
+      afterData: { scheduleCount: updatedClass.schedules.length },
+      ipAddress: ipAddress ?? null,
+    });
+
+    return {
+      class: {
+        id: updatedClass.id,
+        code: updatedClass.code,
+        name: updatedClass.name,
+        targetGroup: updatedClass.targetGroup,
+        maxCapacity: updatedClass.maxCapacity,
+        colorHex: updatedClass.colorHex,
+        status: updatedClass.status,
+        branch: updatedClass.branch,
+        activeEnrollmentCount: updatedClass._count.enrollments,
+        waitingListCount: updatedClass._count.waitingLists,
+        schedules: updatedClass.schedules.map((sc) => ({
+          id: sc.id,
+          dayOfWeek: sc.dayOfWeek,
+          startTime: sc.startTime,
+          endTime: sc.endTime,
+          roomName: sc.roomName,
+          instructorId: sc.instructorId,
+          instructorName: sc.instructor.user.fullName,
+        })),
+        createdAt: updatedClass.createdAt,
+      },
+      message: 'Đã cập nhật lịch học hàng tuần thành công.',
+    };
   }
 
   // ==========================================
@@ -649,13 +1114,28 @@ export class ClassesService {
       });
     }
 
-    const toClass = await this.prisma.trainingClass.findUnique({
-      where: { id: dto.toClassId },
-    });
+    const [fromClass, toClass] = await Promise.all([
+      this.prisma.trainingClass.findUnique({ where: { id: dto.fromClassId } }),
+      this.prisma.trainingClass.findUnique({ where: { id: dto.toClassId } }),
+    ]);
+    if (!fromClass) {
+      throw new NotFoundException({
+        code: 'CLASS_NOT_FOUND',
+        message: 'Không tìm thấy lớp nguồn.',
+        details: [],
+      });
+    }
     if (!toClass) {
       throw new NotFoundException({
         code: 'CLASS_NOT_FOUND',
         message: 'Không tìm thấy lớp đích.',
+        details: [],
+      });
+    }
+    if (fromClass.branchId !== toClass.branchId) {
+      throw new BadRequestException({
+        code: 'BRANCH_MISMATCH',
+        message: 'Không thể chuyển lớp chéo giữa hai chi nhánh khác nhau.',
         details: [],
       });
     }
@@ -787,11 +1267,45 @@ export class ClassesService {
     const promoted = await this.prisma.$transaction(async (tx) => {
       const entry = await tx.waitingList.findFirst({
         where: { id: entryId, classId, status: WaitingListStatus.waiting },
+        include: {
+          student: {
+            select: { id: true, status: true, branchId: true },
+          },
+        },
       });
       if (!entry) {
         throw new NotFoundException({
           code: 'WAITING_ENTRY_NOT_FOUND',
           message: 'Không tìm thấy mục đang chờ trong danh sách chờ.',
+          details: [],
+        });
+      }
+
+      if (
+        !entry.student ||
+        entry.student.status === 'archived' ||
+        entry.student.status === 'pending' ||
+        entry.student.status === 'locked'
+      ) {
+        throw new BadRequestException({
+          code: 'STUDENT_NOT_ELIGIBLE_FOR_ENROLLMENT',
+          message:
+            'Học viên hiện không đủ điều kiện vào lớp (đang chờ duyệt, bị khóa hoặc đã lưu trữ).',
+          details: [],
+        });
+      }
+
+      const existingActive = await tx.enrollment.findFirst({
+        where: {
+          classId,
+          studentId: entry.studentId,
+          status: EnrollmentStatus.active,
+        },
+      });
+      if (existingActive) {
+        throw new ConflictException({
+          code: 'ALREADY_ENROLLED',
+          message: 'Võ sinh đã được ghi danh đang học trong lớp này.',
           details: [],
         });
       }
@@ -852,17 +1366,60 @@ export class ClassesService {
   // ==========================================
 
   async listSessions(classId: string, actor: AuthenticatedUser) {
-    if (
-      actor.roles.includes(RoleCode.INSTRUCTOR) &&
-      !actor.roles.includes(RoleCode.ADMIN)
-    ) {
-      const assigned = await this.prisma.classSchedule.findFirst({
-        where: { classId, instructor: { userId: actor.userId } },
-      });
-      if (!assigned) {
+    if (!actor.roles.includes(RoleCode.ADMIN)) {
+      if (actor.roles.includes(RoleCode.INSTRUCTOR)) {
+        const assigned = await this.prisma.classSchedule.findFirst({
+          where: { classId, instructor: { userId: actor.userId } },
+        });
+        if (!assigned) {
+          throw new ForbiddenException({
+            code: 'SCOPE_FORBIDDEN',
+            message: 'Bạn không được phân công phụ trách lớp học này.',
+            details: [],
+          });
+        }
+      } else if (actor.roles.includes(RoleCode.PARENT)) {
+        const childEnrolled = await this.prisma.enrollment.findFirst({
+          where: {
+            classId,
+            status: EnrollmentStatus.active,
+            student: {
+              status: { not: StudentStatus.archived },
+              familyAccount: { userId: actor.userId },
+            },
+          },
+          select: { id: true },
+        });
+        if (!childEnrolled) {
+          throw new ForbiddenException({
+            code: 'SCOPE_FORBIDDEN',
+            message: 'Bạn không có quyền xem lịch buổi học của lớp này.',
+            details: [],
+          });
+        }
+      } else if (actor.roles.includes(RoleCode.STUDENT)) {
+        const selfEnrolled = await this.prisma.enrollment.findFirst({
+          where: {
+            classId,
+            status: EnrollmentStatus.active,
+            student: {
+              status: { not: StudentStatus.archived },
+              userId: actor.userId,
+            },
+          },
+          select: { id: true },
+        });
+        if (!selfEnrolled) {
+          throw new ForbiddenException({
+            code: 'SCOPE_FORBIDDEN',
+            message: 'Bạn không có quyền xem lịch buổi học của lớp này.',
+            details: [],
+          });
+        }
+      } else {
         throw new ForbiddenException({
           code: 'SCOPE_FORBIDDEN',
-          message: 'Bạn không được phân công phụ trách lớp học này.',
+          message: 'Bạn không có quyền xem lịch buổi học của lớp này.',
           details: [],
         });
       }
@@ -1002,6 +1559,9 @@ export class ClassesService {
   ) {
     const existing = await this.prisma.classSession.findUnique({
       where: { id: sessionId },
+      include: {
+        trainingClass: { select: { branchId: true } },
+      },
     });
     if (!existing) {
       throw new NotFoundException({
@@ -1009,6 +1569,44 @@ export class ClassesService {
         message: 'Không tìm thấy buổi học.',
         details: [],
       });
+    }
+
+    if (
+      dto.substituteInstructorId !== undefined &&
+      dto.substituteInstructorId !== null
+    ) {
+      const subInstructor = await this.prisma.instructor.findUnique({
+        where: { id: dto.substituteInstructorId },
+        include: {
+          user: { select: { status: true } },
+        },
+      });
+      if (!subInstructor) {
+        throw new NotFoundException({
+          code: 'INSTRUCTOR_NOT_FOUND',
+          message: 'Không tìm thấy huấn luyện viên dạy thay.',
+          details: [],
+        });
+      }
+      if (subInstructor.branchId !== existing.trainingClass.branchId) {
+        throw new BadRequestException({
+          code: 'BRANCH_MISMATCH',
+          message:
+            'Huấn luyện viên dạy thay phải thuộc cùng chi nhánh với lớp học.',
+          details: [],
+        });
+      }
+      if (
+        subInstructor.status !== RecordStatus.active ||
+        subInstructor.user.status !== UserStatus.active
+      ) {
+        throw new BadRequestException({
+          code: 'INSTRUCTOR_INACTIVE',
+          message:
+            'Huấn luyện viên dạy thay hiện đang ngừng hoạt động hoặc bị khóa tài khoản.',
+          details: [],
+        });
+      }
     }
 
     const updated = await this.prisma.classSession.update({
