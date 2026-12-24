@@ -41,6 +41,7 @@ const EMPTY_STUDENT_SUMMARY: StudentSummaryResponse = {
 export type OverviewTargetTab =
   | 'students'
   | 'classes'
+  | 'attendance'
   | 'billing'
   | 'users'
   | 'audit';
@@ -373,7 +374,7 @@ export function OverviewPanel({
 
         {/* Right Column: Actions, Belt Breakdown, Activity */}
         <div className="space-y-4 lg:col-span-4">
-          {isAdmin && (
+          {(isAdmin || canViewClasses) && (
             <section className="rounded-lg border border-slate-200 bg-white p-4">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-semibold text-slate-900">
@@ -389,27 +390,40 @@ export function OverviewPanel({
                 </button>
               </div>
               <div className="mt-3 grid gap-2">
-                <button
-                  type="button"
-                  onClick={() => onNavigateTab('students')}
-                  className="min-h-[38px] w-full rounded-md bg-[#0F2942] px-3 py-2 text-left text-xs font-medium text-white hover:bg-[#163A5C]"
-                >
-                  + Tiếp nhận học viên mới
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onNavigateTab('billing')}
-                  className="min-h-[38px] w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-left text-xs font-medium text-slate-800 hover:bg-slate-50"
-                >
-                  Thu học phí & Sổ quỹ tháng {currentMonth}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onNavigateTab('classes')}
-                  className="min-h-[38px] w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-left text-xs font-medium text-slate-800 hover:bg-slate-50"
-                >
-                  + Mở lớp tập mới
-                </button>
+                {canViewClasses && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('attendance')}
+                    className="min-h-[44px] w-full rounded-md bg-[#0F2942] px-3 py-2 text-left text-xs font-semibold text-white hover:bg-[#163A5C]"
+                  >
+                    Điểm danh buổi học hôm nay
+                  </button>
+                )}
+                {isAdmin && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => onNavigateTab('students')}
+                      className="min-h-[38px] w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-left text-xs font-medium text-slate-800 hover:bg-slate-50"
+                    >
+                      + Tiếp nhận học viên mới
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onNavigateTab('billing')}
+                      className="min-h-[38px] w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-left text-xs font-medium text-slate-800 hover:bg-slate-50"
+                    >
+                      Thu học phí & Sổ quỹ tháng {currentMonth}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onNavigateTab('classes')}
+                      className="min-h-[38px] w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-left text-xs font-medium text-slate-800 hover:bg-slate-50"
+                    >
+                      + Mở lớp tập mới
+                    </button>
+                  </>
+                )}
               </div>
             </section>
           )}

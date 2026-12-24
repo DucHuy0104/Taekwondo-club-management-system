@@ -17,6 +17,7 @@ import {
 } from '@/features/auth/api';
 import { StudentsPanel } from '@/features/students/StudentsPanel';
 import { ClassesPanel } from '@/features/classes/ClassesPanel';
+import { AttendancePanel } from '@/features/attendance/AttendancePanel';
 import { BillingPanel } from '@/features/billing/BillingPanel';
 import { OverviewPanel } from '@/features/overview/OverviewPanel';
 import { formatAuditActionVn } from '@/features/overview/overview-utils';
@@ -25,6 +26,7 @@ type TabKey =
   | 'overview'
   | 'students'
   | 'classes'
+  | 'attendance'
   | 'billing'
   | 'users'
   | 'audit';
@@ -33,6 +35,7 @@ const VALID_TABS: readonly TabKey[] = [
   'overview',
   'students',
   'classes',
+  'attendance',
   'billing',
   'users',
   'audit',
@@ -55,6 +58,7 @@ const TAB_TITLES: Record<TabKey, string> = {
   overview: 'Tổng quan',
   students: 'Danh sách học viên',
   classes: 'Lớp tập & Lịch học',
+  attendance: 'Điểm danh buổi học',
   billing: 'Thu học phí & Sổ quỹ',
   users: 'Tài khoản hệ thống',
   audit: 'Nhật ký thao tác',
@@ -118,7 +122,10 @@ function DashboardContent() {
     ) {
       return 'overview';
     }
-    if (requestedTab === 'classes' && !canViewClasses) {
+    if (
+      (requestedTab === 'classes' || requestedTab === 'attendance') &&
+      !canViewClasses
+    ) {
       return 'overview';
     }
     return requestedTab;
@@ -221,6 +228,16 @@ function DashboardContent() {
             icon: (
               <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+              </svg>
+            ),
+          },
+          {
+            key: 'attendance',
+            label: vi.dashboard.tabAttendance,
+            visible: canViewClasses,
+            icon: (
+              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
               </svg>
             ),
           },
@@ -458,6 +475,13 @@ function DashboardContent() {
             </div>
           )}
 
+          {activeTab === 'attendance' && canViewClasses && (
+            <AttendancePanel
+              canManage={canManageClub}
+              onNavigateClasses={() => navigateTab('classes')}
+            />
+          )}
+
           {activeTab === 'billing' && isAdmin && <BillingPanel />}
 
           {activeTab === 'users' && isAdmin && (
@@ -574,6 +598,7 @@ function DashboardContent() {
                   <option value="user">Tài khoản &amp; Đăng nhập</option>
                   <option value="student">Hồ sơ học viên</option>
                   <option value="class">Lớp học</option>
+                  <option value="class_session">Buổi học &amp; Điểm danh</option>
                   <option value="enrollment">Ghi danh</option>
                   <option value="invoice">Hóa đơn</option>
                   <option value="payment">Thanh toán</option>

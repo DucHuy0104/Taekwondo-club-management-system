@@ -467,6 +467,7 @@ model Attendance {
   markedByUserId String           @map("marked_by_user_id") @db.Uuid
   status         AttendanceStatus
   trainingNote   String?          @map("training_note") @db.Text
+  checkedInAt    DateTime?        @map("checked_in_at") @db.Timestamptz
   createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz
   updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz
 

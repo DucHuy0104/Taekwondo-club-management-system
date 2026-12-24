@@ -2,7 +2,7 @@
 
 Hệ thống phần mềm quản lý toàn diện giúp tự động hóa các nghiệp vụ vận hành hằng ngày của Câu lạc bộ Taekwondo — từ quản lý hồ sơ võ sinh, phân lớp, điểm danh, thu học phí định kỳ đến theo dõi tiến độ kỹ thuật, tổ chức thi lên đai, giao tiếp đa kênh với phụ huynh và báo cáo quản trị.
 
-> **Trạng thái dự án:** Đã hoàn thiện đặc tả Pha 1 (`Vision & Scope`, `SRS`, `Use Case`, `ERD`, `ADR`, cập nhật `CR-01`, `CR-02`), dựng khung `Backend (NestJS + Prisma)` + `Frontend (Next.js + Tailwind)` + `Docker Compose` + `GitHub Actions CI`, và triển khai xong **Lát cắt #1–#4 (`Auth/RBAC/Audit`, `Hồ sơ Võ sinh`, `Lớp học & Lịch học`, `Học phí & Kế toán khoản thu tháng`)**.
+> **Trạng thái dự án:** Đã hoàn thiện đặc tả Pha 1 (`Vision & Scope`, `SRS`, `Use Case`, `ERD`, `ADR`, cập nhật `CR-01`, `CR-02`, `CR-03`), dựng khung `Backend (NestJS + Prisma)` + `Frontend (Next.js + Tailwind)` + `Docker Compose` + `GitHub Actions CI`, và triển khai xong **Lát cắt #1–#5 (`Auth/RBAC/Audit`, `Hồ sơ Võ sinh`, `Lớp học & Lịch học`, `Học phí & Kế toán khoản thu tháng`, `Điểm danh đứng lớp, Điểm danh bù đi trễ & Cảnh báo vắng liên tiếp`)**.
 
 ### Cấu trúc thư mục chính
 ```text
@@ -11,6 +11,7 @@ Hệ thống phần mềm quản lý toàn diện giúp tự động hóa các n
 │   ├── src/
 │   │   ├── common/              # Exception filter, BigInt serializer
 │   │   ├── modules/
+│   │   │   ├── attendance/      # Điểm danh buổi học & cảnh báo vắng liên tiếp
 │   │   │   ├── audit/           # Nhật ký hệ thống (append-only)
 │   │   │   ├── billing/         # Gói học, hóa đơn & kế toán khoản thu tháng
 │   │   │   ├── classes/         # Lớp học, lịch tuần, ca học, HLV, waiting list
@@ -22,7 +23,7 @@ Hệ thống phần mềm quản lý toàn diện giúp tự động hóa các n
 ├── frontend/                    # Next.js 15 + React + Tailwind + i18n
 │   └── src/
 │       ├── app/                 # /, /login, /dashboard
-│       ├── features/            # auth/, billing/, classes/, overview/, students/
+│       ├── features/            # attendance/, auth/, billing/, classes/, overview/, students/
 │       └── shared/              # api/, i18n/vi.json, utils/
 ├── data/                        # seed-catalog.json (danh mục chuẩn không PII)
 ├── docker-compose.yml           # PostgreSQL + Redis + Backend + Frontend (healthcheck)
@@ -31,15 +32,25 @@ Hệ thống phần mềm quản lý toàn diện giúp tự động hóa các n
 ```
 
 ### Khởi chạy nhanh ở Local
+
+**Cách 1 — Chạy đầy đủ 4 container trên Docker (Khuyến nghị):**
+```bash
+docker compose up -d --build --wait
+# Nạp danh mục gốc + dữ liệu học viên mẫu (41 võ sinh, lớp CLS-TN-01 đủ 20/20 để test cuộn):
+cd backend && npm run prisma:seed && npm run prisma:seed:demo
+```
+
+**Cách 2 — Chạy dev cục bộ (Hot-reload):**
 ```bash
 docker compose up -d postgres redis
 cp backend/.env.example backend/.env
 cp frontend/.env.example frontend/.env.local
-cd backend && npx prisma migrate deploy && npm run prisma:seed && npm run start:dev
+cd backend && npx prisma migrate deploy && npm run prisma:seed && npm run prisma:seed:demo && npm run start:dev
 # Terminal mới:
 cd frontend && npm run dev
 ```
-- Web: `http://localhost:3000` · Swagger API: `http://localhost:4000/api/docs` · Admin Dev: `admin@taekwondo.local` / `Admin@123456`
+- Web: `http://localhost:3000` · Swagger API: `http://localhost:4000/api/docs`
+- Tài khoản Dev: Chủ CLB `admin@taekwondo.local` / `Admin@123456` · HLV `hlv@taekwondo.local` / `Instructor@123`
 
 ---
 

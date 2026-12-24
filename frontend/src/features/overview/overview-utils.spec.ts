@@ -102,6 +102,11 @@ describe('overview-utils', () => {
     expect(formatAuditActionVn('WAITING_LIST_PROMOTED')).toBe(
       'Đưa từ danh sách chờ vào lớp',
     );
+    expect(formatAuditActionVn('SESSION_UPDATED')).toBe('Cập nhật buổi học');
+    expect(formatAuditActionVn('ATTENDANCE_RECORDED')).toBe('Điểm danh buổi học');
+    expect(formatAuditActionVn('ABSENCE_ALERT_TRIGGERED')).toBe(
+      'Cảnh báo vắng liên tiếp',
+    );
     expect(formatAuditActionVn('UNKNOWN_ACTION')).toBe('UNKNOWN_ACTION');
   });
 });
