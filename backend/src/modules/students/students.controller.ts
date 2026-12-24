@@ -42,6 +42,20 @@ export class StudentsController {
     return this.studentsService.getCatalog();
   }
 
+  @Get('summary')
+  @Roles(RoleCode.ADMIN, RoleCode.INSTRUCTOR, RoleCode.PARENT, RoleCode.STUDENT)
+  @ApiOperation({
+    summary:
+      'Tổng hợp sĩ số theo trạng thái và phân bố cấp đai theo phạm vi phân quyền (BR-07, GAP-03)',
+  })
+  @ApiQuery({ name: 'branchId', required: false })
+  getSummary(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Query('branchId') branchId?: string,
+  ) {
+    return this.studentsService.getSummary(actor, branchId);
+  }
+
   @Get()
   @Roles(RoleCode.ADMIN, RoleCode.INSTRUCTOR, RoleCode.PARENT, RoleCode.STUDENT)
   @ApiOperation({ summary: 'Danh sách võ sinh theo phạm vi phân quyền (BR-07)' })

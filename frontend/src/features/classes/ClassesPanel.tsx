@@ -5,8 +5,8 @@ import { formatApiError } from '@/shared/api/client';
 import { formatDateVn } from '@/shared/utils/format';
 import {
   BranchOption,
+  fetchAllStudents,
   fetchStudentCatalog,
-  fetchStudents,
   StudentItem,
 } from '@/features/students/api';
 import {
@@ -99,7 +99,7 @@ export function ClassesPanel({ canManage }: ClassesPanelProps) {
   // Load static reference options once so changing form fields never re-fetches
   useEffect(() => {
     let active = true;
-    Promise.all([fetchStudentCatalog(), fetchInstructors(), fetchStudents()])
+    Promise.all([fetchStudentCatalog(), fetchInstructors(), fetchAllStudents()])
       .then(([catRes, instRes, stRes]) => {
         if (!active) return;
         setBranches(catRes.branches);
@@ -301,10 +301,11 @@ export function ClassesPanel({ canManage }: ClassesPanelProps) {
     if (!selectedClassId) return;
     setError(null);
     setNotice(null);
-    const today = new Date();
-    const twoWeeks = new Date(today.getTime() + 14 * 24 * 60 * 60 * 1000);
-    const fromDate = today.toISOString().slice(0, 10);
-    const toDate = twoWeeks.toISOString().slice(0, 10);
+    // NFR-06: compute date window in Asia/Ho_Chi_Minh (UTC+7)
+    const vnNow = new Date(Date.now() + 7 * 60 * 60 * 1000);
+    const vnTwoWeeks = new Date(vnNow.getTime() + 14 * 24 * 60 * 60 * 1000);
+    const fromDate = vnNow.toISOString().slice(0, 10);
+    const toDate = vnTwoWeeks.toISOString().slice(0, 10);
     try {
       const res = await generateClassSessions(selectedClassId, fromDate, toDate);
       setNotice({ type: 'success', text: res.message });

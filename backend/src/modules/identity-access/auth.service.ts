@@ -1,20 +1,28 @@
 import {
   ForbiddenException,
   Injectable,
+  OnModuleInit,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
+import { createHash } from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { AuthenticatedUser, RoleCode } from './constants/roles.enum';
 import { LoginDto } from './dto/login.dto';
 import { LoginRateLimiterService } from './services/login-rate-limiter.service';
 import { JwtPayload } from './strategies/jwt.strategy';
+import { resolveJwtSecret } from './utils/jwt-config.util';
+
+const DEFAULT_REFRESH_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const MAX_REVOKED_TOKENS = 10_000;
 
 @Injectable()
-export class AuthService {
+export class AuthService implements OnModuleInit {
+  private readonly revokedRefreshTokens = new Map<string, number>();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
@@ -22,6 +30,12 @@ export class AuthService {
     private readonly rateLimiter: LoginRateLimiterService,
     private readonly auditService: AuditService,
   ) {}
+
+  onModuleInit() {
+    // Fail fast on startup if production JWT secrets are missing/too weak (GAP-01)
+    resolveJwtSecret(this.configService, 'JWT_ACCESS_SECRET');
+    resolveJwtSecret(this.configService, 'JWT_REFRESH_SECRET');
+  }
 
   async login(dto: LoginDto, ipAddress?: string | null) {
     const normalizedId = dto.identifier.trim().toLowerCase();
@@ -122,12 +136,18 @@ export class AuthService {
       });
     }
 
+    if (this.isRefreshTokenRevoked(refreshToken)) {
+      throw new UnauthorizedException({
+        code: 'REFRESH_TOKEN_REVOKED',
+        message: 'Phiên đăng nhập đã được đăng xuất. Vui lòng đăng nhập lại.',
+        details: [],
+      });
+    }
+
     let payload: JwtPayload;
     try {
       payload = await this.jwtService.verifyAsync<JwtPayload>(refreshToken, {
-        secret:
-          this.configService.get<string>('JWT_REFRESH_SECRET') ||
-          'dev_refresh_secret_do_not_use_in_prod',
+        secret: resolveJwtSecret(this.configService, 'JWT_REFRESH_SECRET'),
       });
     } catch {
       throw new UnauthorizedException({
@@ -176,7 +196,15 @@ export class AuthService {
     return this.issueTokens(user.id, roles, branchIds);
   }
 
-  async logout(user: AuthenticatedUser, ipAddress?: string | null) {
+  async logout(
+    user: AuthenticatedUser,
+    ipAddress?: string | null,
+    refreshToken?: string | null,
+  ) {
+    if (refreshToken) {
+      this.revokeRefreshToken(refreshToken);
+    }
+
     await this.auditService.log({
       actorId: user.userId,
       actorRole: user.roles[0] ?? null,
@@ -189,17 +217,64 @@ export class AuthService {
     return { message: 'Đăng xuất thành công.' };
   }
 
+  private hashToken(token: string): string {
+    return createHash('sha256').update(token).digest('hex');
+  }
+
+  private pruneRevokedTokens(now: number) {
+    for (const [hash, expiresAt] of this.revokedRefreshTokens.entries()) {
+      if (expiresAt <= now) {
+        this.revokedRefreshTokens.delete(hash);
+      }
+    }
+  }
+
+  private revokeRefreshToken(token: string) {
+    const now = Date.now();
+    this.pruneRevokedTokens(now);
+
+    if (this.revokedRefreshTokens.size >= MAX_REVOKED_TOKENS) {
+      const oldestKey = this.revokedRefreshTokens.keys().next().value;
+      if (oldestKey) {
+        this.revokedRefreshTokens.delete(oldestKey);
+      }
+    }
+
+    const decoded = this.jwtService.decode(token) as { exp?: number } | null;
+    const expiresAt =
+      decoded?.exp && Number.isFinite(decoded.exp)
+        ? decoded.exp * 1000
+        : now + DEFAULT_REFRESH_TTL_MS;
+
+    if (expiresAt > now) {
+      this.revokedRefreshTokens.set(this.hashToken(token), expiresAt);
+    }
+  }
+
+  private isRefreshTokenRevoked(token: string): boolean {
+    const hash = this.hashToken(token);
+    const expiresAt = this.revokedRefreshTokens.get(hash);
+    if (!expiresAt) return false;
+    if (expiresAt <= Date.now()) {
+      this.revokedRefreshTokens.delete(hash);
+      return false;
+    }
+    return true;
+  }
+
   private async issueTokens(
     userId: string,
     roles: RoleCode[],
     branchIds: string[],
   ) {
-    const accessSecret =
-      this.configService.get<string>('JWT_ACCESS_SECRET') ||
-      'dev_access_secret_do_not_use_in_prod';
-    const refreshSecret =
-      this.configService.get<string>('JWT_REFRESH_SECRET') ||
-      'dev_refresh_secret_do_not_use_in_prod';
+    const accessSecret = resolveJwtSecret(
+      this.configService,
+      'JWT_ACCESS_SECRET',
+    );
+    const refreshSecret = resolveJwtSecret(
+      this.configService,
+      'JWT_REFRESH_SECRET',
+    );
     const accessExpiresIn =
       this.configService.get<string>('JWT_ACCESS_EXPIRES_IN') || '15m';
     const refreshExpiresIn =

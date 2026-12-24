@@ -503,13 +503,14 @@ export class BillingService {
       });
     }
 
-    // BR-02: idempotent recurring invoice per (studentId, invoiceType, billingPeriod)
+    // BR-02 / GAP-02: idempotent recurring invoice per (studentId, billingPeriod), ignoring voided invoices
     if (dto.invoiceType === InvoiceType.recurring) {
       const duplicate = await this.prisma.invoice.findFirst({
         where: {
           studentId: dto.studentId,
           invoiceType: InvoiceType.recurring,
           billingPeriod: dto.billingPeriod,
+          status: { not: InvoiceStatus.void },
         },
         select: { id: true, invoiceCode: true },
       });

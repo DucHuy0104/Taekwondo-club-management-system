@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ForbiddenException,
   UnprocessableEntityException,
 } from '@nestjs/common';
@@ -232,5 +233,62 @@ describe('StudentsService (UC-02, BR-04, BR-05, TC-01, TC-09, TC-11)', () => {
     await expect(
       service.findOne('st-other-class', instructorActor),
     ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('GAP-04: rejects archiving student directly via PATCH update() to enforce atomic archive transaction', async () => {
+    prisma.student.findUnique.mockResolvedValue({
+      id: 'st-1',
+      branchId: 'branch-1',
+      dateOfBirth: new Date('2010-01-01'),
+      consentGuardianAt: new Date(),
+      status: StudentStatus.active,
+    });
+
+    await expect(
+      service.update('st-1', { status: StudentStatus.archived }, adminActor),
+    ).rejects.toThrow(BadRequestException);
+    expect(prisma.student.update).not.toHaveBeenCalled();
+  });
+
+  it('GAP-03: computes full scoped student summary without 50-row pagination truncation', async () => {
+    prisma.student.findMany.mockResolvedValue([
+      {
+        status: StudentStatus.active,
+        currentBelt: { name: 'Đai Trắng (Cấp 10)', colorHex: '#F8FAFC' },
+      },
+      {
+        status: StudentStatus.active,
+        currentBelt: { name: 'Đai Trắng (Cấp 10)', colorHex: '#F8FAFC' },
+      },
+      {
+        status: StudentStatus.on_hold,
+        currentBelt: { name: 'Đai Vàng (Cấp 8)', colorHex: '#FACC15' },
+      },
+      {
+        status: StudentStatus.archived,
+        currentBelt: { name: 'Đai Đen (1 Dan)', colorHex: '#111827' },
+      },
+    ]);
+
+    const summary = await service.getSummary(adminActor);
+
+    expect(summary.total).toBe(4);
+    expect(summary.active).toBe(2);
+    expect(summary.onHold).toBe(1);
+    expect(summary.archived).toBe(1);
+    expect(summary.beltDistribution).toEqual([
+      {
+        name: 'Đai Trắng (Cấp 10)',
+        colorHex: '#F8FAFC',
+        count: 2,
+        percent: 67,
+      },
+      {
+        name: 'Đai Vàng (Cấp 8)',
+        colorHex: '#FACC15',
+        count: 1,
+        percent: 33,
+      },
+    ]);
   });
 });

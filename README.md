@@ -2,7 +2,7 @@
 
 Hệ thống phần mềm quản lý toàn diện giúp tự động hóa các nghiệp vụ vận hành hằng ngày của Câu lạc bộ Taekwondo — từ quản lý hồ sơ võ sinh, phân lớp, điểm danh, thu học phí định kỳ đến theo dõi tiến độ kỹ thuật, tổ chức thi lên đai, giao tiếp đa kênh với phụ huynh và báo cáo quản trị.
 
-> **Trạng thái dự án:** Đã hoàn thiện đặc tả Pha 1 (`Vision & Scope`, `SRS`, `Use Case`, `ERD`, `ADR`, cập nhật `CR-01`), dựng khung `Backend (NestJS + Prisma)` + `Frontend (Next.js + Tailwind)` + `Docker Compose` + `GitHub Actions CI`, và triển khai xong **Lát cắt #1–#4 (`Auth/RBAC/Audit`, `Hồ sơ Võ sinh`, `Lớp học & Lịch học`, `Học phí & Kế toán khoản thu tháng`)**.
+> **Trạng thái dự án:** Đã hoàn thiện đặc tả Pha 1 (`Vision & Scope`, `SRS`, `Use Case`, `ERD`, `ADR`, cập nhật `CR-01`, `CR-02`), dựng khung `Backend (NestJS + Prisma)` + `Frontend (Next.js + Tailwind)` + `Docker Compose` + `GitHub Actions CI`, và triển khai xong **Lát cắt #1–#4 (`Auth/RBAC/Audit`, `Hồ sơ Võ sinh`, `Lớp học & Lịch học`, `Học phí & Kế toán khoản thu tháng`)**.
 
 ### Cấu trúc thư mục chính
 ```text

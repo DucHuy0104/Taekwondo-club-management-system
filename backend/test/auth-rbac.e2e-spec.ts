@@ -78,6 +78,7 @@ describe('Auth, RBAC & Audit HTTP Integration (UC-01, TC-08, TC-10, TC-12)', () 
     const mockPrisma = {
       $connect: jest.fn(),
       $disconnect: jest.fn(),
+      $queryRaw: jest.fn().mockResolvedValue([{ '?column?': 1 }]),
       user: {
         findFirst: jest.fn(async ({ where }: { where: { OR?: Array<{ email?: string; phone?: string }> } }) => {
           const all = Array.from(usersById.values());
@@ -137,10 +138,11 @@ describe('Auth, RBAC & Audit HTTP Integration (UC-01, TC-08, TC-10, TC-12)', () 
     await app.close();
   });
 
-  it('GET /api/v1/health returns 200 ok', async () => {
+  it('GET /api/v1/health returns 200 ok with database check', async () => {
     const res = await request(app.getHttpServer()).get('/api/v1/health');
     expect(res.status).toBe(200);
     expect(res.body.status).toBe('ok');
+    expect(res.body.checks?.database).toBe('up');
   });
 
   it('POST /api/v1/auth/login validates DTO and returns unified error shape on 400', async () => {

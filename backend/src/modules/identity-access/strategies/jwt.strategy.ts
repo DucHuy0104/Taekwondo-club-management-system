@@ -9,6 +9,7 @@ import { Request } from 'express';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AuthenticatedUser, RoleCode } from '../constants/roles.enum';
+import { resolveJwtSecret } from '../utils/jwt-config.util';
 
 export interface JwtPayload {
   sub: string;
@@ -34,9 +35,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     super({
       jwtFromRequest: extractJwtFromCookieOrHeader,
       ignoreExpiration: false,
-      secretOrKey:
-        configService.get<string>('JWT_ACCESS_SECRET') ||
-        'dev_access_secret_do_not_use_in_prod',
+      secretOrKey: resolveJwtSecret(configService, 'JWT_ACCESS_SECRET'),
     });
   }
 

@@ -18,13 +18,25 @@ import {
   TrainingClassItem,
 } from '@/features/classes/api';
 import { formatDayOfWeekVn } from '@/features/classes/class-utils';
-import { fetchStudents, StudentItem } from '@/features/students/api';
+import {
+  fetchStudentSummary,
+  StudentSummaryResponse,
+} from '@/features/students/api';
 import { formatDateTimeVn, formatDateVn, formatVnd } from '@/shared/utils/format';
 import {
   formatAuditActionVn,
   summarizeClasses,
-  summarizeStudents,
 } from './overview-utils';
+
+const EMPTY_STUDENT_SUMMARY: StudentSummaryResponse = {
+  total: 0,
+  active: 0,
+  pendingOrTrial: 0,
+  onHold: 0,
+  locked: 0,
+  archived: 0,
+  beltDistribution: [],
+};
 
 export type OverviewTargetTab =
   | 'students'
@@ -47,7 +59,9 @@ export function OverviewPanel({
 }: OverviewPanelProps) {
   const currentMonth = getCurrentVnMonthString();
   const [loading, setLoading] = useState(true);
-  const [students, setStudents] = useState<StudentItem[]>([]);
+  const [studentStats, setStudentStats] = useState<StudentSummaryResponse>(
+    EMPTY_STUDENT_SUMMARY,
+  );
   const [classes, setClasses] = useState<TrainingClassItem[]>([]);
   const [instructors, setInstructors] = useState<InstructorItem[]>([]);
   const [accounting, setAccounting] =
@@ -59,9 +73,9 @@ export function OverviewPanel({
     setLoading(true);
     setError(null);
     try {
-      const [studentsRes, classesRes, instructorsRes, accountingRes, auditRes] =
+      const [summaryRes, classesRes, instructorsRes, accountingRes, auditRes] =
         await Promise.all([
-          fetchStudents().catch(() => ({ items: [] as StudentItem[] })),
+          fetchStudentSummary().catch(() => EMPTY_STUDENT_SUMMARY),
           canViewClasses
             ? fetchClasses().catch(() => ({ items: [] as TrainingClassItem[] }))
             : Promise.resolve({ items: [] as TrainingClassItem[] }),
@@ -72,11 +86,13 @@ export function OverviewPanel({
             ? fetchMonthlyAccounting(currentMonth).catch(() => null)
             : Promise.resolve(null),
           isAdmin
-            ? fetchAuditLogs().catch(() => ({ items: [] as AuditLogItem[] }))
+            ? fetchAuditLogs({ page: 1, pageSize: 6 }).catch(() => ({
+                items: [] as AuditLogItem[],
+              }))
             : Promise.resolve({ items: [] as AuditLogItem[] }),
         ]);
 
-      setStudents(studentsRes.items);
+      setStudentStats(summaryRes);
       setClasses(classesRes.items);
       setInstructors(instructorsRes.items);
       setAccounting(accountingRes);
@@ -92,7 +108,6 @@ export function OverviewPanel({
     loadOverview();
   }, [loadOverview]);
 
-  const studentStats = summarizeStudents(students);
   const classStats = summarizeClasses(classes);
 
   const unpaidInvoices = accounting

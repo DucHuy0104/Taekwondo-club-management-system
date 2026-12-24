@@ -52,10 +52,36 @@ export async function logout() {
   return apiFetch<{ message: string }>('/auth/logout', { method: 'POST' });
 }
 
-export async function fetchUsers() {
-  return apiFetch<{ items: UserListItem[] }>('/users?page=1&pageSize=20');
+export interface PaginationMeta {
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
 }
 
-export async function fetchAuditLogs() {
-  return apiFetch<{ items: AuditLogItem[] }>('/audit-logs?page=1&pageSize=20');
+export async function fetchUsers(page = 1, pageSize = 20) {
+  const qs = new URLSearchParams({
+    page: String(page),
+    pageSize: String(pageSize),
+  });
+  return apiFetch<{ items: UserListItem[]; pagination: PaginationMeta }>(
+    `/users?${qs.toString()}`,
+  );
+}
+
+export async function fetchAuditLogs(params?: {
+  page?: number;
+  pageSize?: number;
+  entityType?: string;
+  action?: string;
+}) {
+  const qs = new URLSearchParams({
+    page: String(params?.page ?? 1),
+    pageSize: String(params?.pageSize ?? 20),
+  });
+  if (params?.entityType) qs.set('entityType', params.entityType);
+  if (params?.action) qs.set('action', params.action);
+  return apiFetch<{ items: AuditLogItem[]; pagination: PaginationMeta }>(
+    `/audit-logs?${qs.toString()}`,
+  );
 }

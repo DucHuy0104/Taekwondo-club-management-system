@@ -96,6 +96,78 @@ export class StudentsService {
     };
   }
 
+  async getSummary(actor: AuthenticatedUser, branchId?: string) {
+    const where = await this.buildScopedWhere(actor, { branchId });
+
+    const students = await this.prisma.student.findMany({
+      where,
+      select: {
+        status: true,
+        currentBelt: {
+          select: { name: true, colorHex: true },
+        },
+      },
+    });
+
+    let active = 0;
+    let pendingOrTrial = 0;
+    let onHold = 0;
+    let locked = 0;
+    let archived = 0;
+    const beltCounts = new Map<
+      string,
+      { name: string; colorHex: string; count: number }
+    >();
+
+    for (const st of students) {
+      if (st.status === StudentStatus.active) active += 1;
+      else if (
+        st.status === StudentStatus.pending ||
+        st.status === StudentStatus.trial
+      ) {
+        pendingOrTrial += 1;
+      } else if (st.status === StudentStatus.on_hold) onHold += 1;
+      else if (st.status === StudentStatus.locked) locked += 1;
+      else if (st.status === StudentStatus.archived) archived += 1;
+
+      if (st.status !== StudentStatus.archived) {
+        const beltName = st.currentBelt?.name || 'Chưa phân đai';
+        const beltColor = st.currentBelt?.colorHex || '#94A3B8';
+        const prev = beltCounts.get(beltName);
+        if (prev) {
+          prev.count += 1;
+        } else {
+          beltCounts.set(beltName, {
+            name: beltName,
+            colorHex: beltColor,
+            count: 1,
+          });
+        }
+      }
+    }
+
+    const nonArchivedTotal = students.length - archived;
+    const beltDistribution = Array.from(beltCounts.values())
+      .sort((a, b) => b.count - a.count)
+      .map((item) => ({
+        ...item,
+        percent:
+          nonArchivedTotal > 0
+            ? Math.round((item.count / nonArchivedTotal) * 100)
+            : 0,
+      }));
+
+    return {
+      total: students.length,
+      active,
+      pendingOrTrial,
+      onHold,
+      locked,
+      archived,
+      beltDistribution,
+    };
+  }
+
   async findOne(id: string, actor: AuthenticatedUser) {
     const student = await this.prisma.student.findUnique({
       where: { id },
@@ -244,6 +316,16 @@ export class StudentsService {
       });
     }
     this.assertCanManageBranch(existing.branchId, actor);
+
+    // GAP-04 / BR-05: force archive endpoint so enrollments, waitlists & subscriptions are cleaned atomically
+    if (dto.status === StudentStatus.archived) {
+      throw new BadRequestException({
+        code: 'USE_ARCHIVE_ENDPOINT',
+        message:
+          'Vui lòng sử dụng thao tác Lưu trữ hồ sơ để đồng thời rút lớp và ngừng gói học.',
+        details: [],
+      });
+    }
 
     const nextConsentAt = dto.guardianConsentConfirmed
       ? existing.consentGuardianAt ?? new Date()

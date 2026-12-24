@@ -7,8 +7,8 @@ import { ToastBanner } from '@/shared/ui/ToastBanner';
 import { formatDateTimeVn, formatDateVn, formatVnd } from '@/shared/utils/format';
 import {
   BranchOption,
+  fetchAllStudents,
   fetchStudentCatalog,
-  fetchStudents,
   StudentItem,
 } from '../students/api';
 import {
@@ -117,7 +117,7 @@ export function BillingPanel() {
       const [catalogRes, studentsRes, plansRes, subsRes, summaryRes] =
         await Promise.all([
           fetchStudentCatalog(),
-          fetchStudents(),
+          fetchAllStudents(),
           fetchTuitionPlans(branchId || undefined),
           fetchSubscriptions(branchId || undefined),
           fetchMonthlyAccounting(month, branchId || undefined),
@@ -128,18 +128,18 @@ export function BillingPanel() {
       setSubscriptions(subsRes.items);
       setSummary(summaryRes);
 
-      if (!planBranchId && catalogRes.branches[0]) {
-        setPlanBranchId(catalogRes.branches[0].id);
+      if (catalogRes.branches[0]) {
+        setPlanBranchId((prev) => prev || catalogRes.branches[0].id);
       }
-      if (!subPlanId && plansRes.items[0]) {
-        setSubPlanId(plansRes.items[0].id);
+      if (plansRes.items[0]) {
+        setSubPlanId((prev) => prev || plansRes.items[0].id);
       }
     } catch (err) {
       setError(formatApiError(err, 'Không thể tải dữ liệu thu học phí.'));
     } finally {
       setLoading(false);
     }
-  }, [month, branchId, planBranchId, subPlanId]);
+  }, [month, branchId]);
 
   useEffect(() => {
     loadData();

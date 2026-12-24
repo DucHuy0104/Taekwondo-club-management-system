@@ -15,7 +15,11 @@ import { LoginRateLimiterService } from './services/login-rate-limiter.service';
 describe('AuthService (UC-01, FR-01, BR-06, NFR-02)', () => {
   let authService: AuthService;
   let prisma: { user: { findFirst: jest.Mock; findUnique: jest.Mock } };
-  let jwtService: { signAsync: jest.Mock; verifyAsync: jest.Mock };
+  let jwtService: {
+    signAsync: jest.Mock;
+    verifyAsync: jest.Mock;
+    decode: jest.Mock;
+  };
   let auditService: { log: jest.Mock };
   let rateLimiter: LoginRateLimiterService;
 
@@ -32,6 +36,9 @@ describe('AuthService (UC-01, FR-01, BR-06, NFR-02)', () => {
         .mockResolvedValueOnce('mock_access_token')
         .mockResolvedValueOnce('mock_refresh_token'),
       verifyAsync: jest.fn(),
+      decode: jest.fn().mockReturnValue({
+        exp: Math.floor(Date.now() / 1000) + 3600,
+      }),
     };
     auditService = {
       log: jest.fn().mockResolvedValue({ id: 'audit-1' }),
@@ -114,5 +121,43 @@ describe('AuthService (UC-01, FR-01, BR-06, NFR-02)', () => {
         '10.0.0.1',
       ),
     ).rejects.toThrow(HttpException);
+  });
+
+  it('GAP-01: fails fast on startup when JWT secrets are missing in production', () => {
+    const prodConfig = {
+      get: jest.fn((key: string) =>
+        key === 'NODE_ENV' ? 'production' : undefined,
+      ),
+    } as unknown as ConfigService;
+
+    const prodAuth = new AuthService(
+      prisma as unknown as PrismaService,
+      jwtService as unknown as JwtService,
+      prodConfig,
+      rateLimiter,
+      auditService as unknown as AuditService,
+    );
+
+    expect(() => prodAuth.onModuleInit()).toThrow(/JWT_ACCESS_SECRET/);
+  });
+
+  it('GAP-05: revokes refresh token on logout and rejects reuse with 401 REFRESH_TOKEN_REVOKED', async () => {
+    await authService.logout(
+      {
+        userId: 'user-1',
+        email: 'admin@taekwondo.local',
+        phone: null,
+        fullName: 'Admin',
+        roles: [RoleCode.ADMIN],
+        branchIds: [],
+      },
+      '127.0.0.1',
+      'valid_refresh_token_123',
+    );
+
+    await expect(
+      authService.refresh('valid_refresh_token_123'),
+    ).rejects.toThrow(UnauthorizedException);
+    expect(jwtService.verifyAsync).not.toHaveBeenCalled();
   });
 });

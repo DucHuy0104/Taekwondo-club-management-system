@@ -385,4 +385,91 @@ describe('BillingService (FR-15..17, FR-22, CR-01, UC-07, BR-02, BR-13, BR-14)',
       ),
     ).rejects.toThrow(BadRequestException);
   });
+
+  it('GAP-02: allows multiple one_off invoices for the same student in the same month without recurring duplicate check', async () => {
+    prisma.student.findUnique.mockResolvedValue({
+      id: 'st-1',
+      branchId: 'b-1',
+      familyAccountId: null,
+      fullName: 'Nguyễn Văn A',
+      status: StudentStatus.active,
+    });
+    prisma.invoice.create.mockResolvedValue({
+      id: 'inv-oneoff-2',
+      invoiceCode: 'INV-202612-OO02',
+      branchId: 'b-1',
+      studentId: 'st-1',
+      invoiceType: InvoiceType.one_off,
+      billingPeriod: '2026-12',
+      note: 'Phí thi lên đai vàng',
+      subtotalVnd: 250000n,
+      discountVnd: 0n,
+      finalAmountVnd: 250000n,
+      dueDate: new Date('2026-12-28T00:00:00.000Z'),
+      status: InvoiceStatus.unpaid,
+      payments: [],
+    });
+
+    const created = await service.createInvoice(
+      {
+        studentId: 'st-1',
+        invoiceType: InvoiceType.one_off,
+        billingPeriod: '2026-12',
+        note: 'Phí thi lên đai vàng',
+        subtotalVnd: 250000,
+        dueDate: '2026-12-28',
+      },
+      adminActor,
+    );
+
+    expect(created.id).toBe('inv-oneoff-2');
+    expect(prisma.invoice.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('GAP-02: ignores voided recurring invoices when checking duplicates on createInvoice', async () => {
+    prisma.student.findUnique.mockResolvedValue({
+      id: 'st-1',
+      branchId: 'b-1',
+      familyAccountId: null,
+      fullName: 'Nguyễn Văn A',
+      status: StudentStatus.active,
+    });
+    prisma.invoice.findFirst.mockResolvedValue(null);
+    prisma.invoice.create.mockResolvedValue({
+      id: 'inv-reissued',
+      invoiceCode: 'INV-202612-RE01',
+      branchId: 'b-1',
+      studentId: 'st-1',
+      invoiceType: InvoiceType.recurring,
+      billingPeriod: '2026-12',
+      subtotalVnd: 500000n,
+      discountVnd: 0n,
+      finalAmountVnd: 500000n,
+      dueDate: new Date('2026-12-28T00:00:00.000Z'),
+      status: InvoiceStatus.unpaid,
+      payments: [],
+    });
+
+    await service.createInvoice(
+      {
+        studentId: 'st-1',
+        invoiceType: InvoiceType.recurring,
+        billingPeriod: '2026-12',
+        subtotalVnd: 500000,
+        dueDate: '2026-12-28',
+      },
+      adminActor,
+    );
+
+    expect(prisma.invoice.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          studentId: 'st-1',
+          invoiceType: InvoiceType.recurring,
+          billingPeriod: '2026-12',
+          status: { not: InvoiceStatus.void },
+        }),
+      }),
+    );
+  });
 });

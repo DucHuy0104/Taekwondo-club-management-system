@@ -11,6 +11,7 @@ import {
   fetchStudentCatalog,
   fetchStudents,
   Gender,
+  PaginationMeta,
   StudentCatalog,
   StudentItem,
   StudentStatus,
@@ -37,6 +38,13 @@ interface StudentsPanelProps {
 export function StudentsPanel({ canManage }: StudentsPanelProps) {
   const [catalog, setCatalog] = useState<StudentCatalog | null>(null);
   const [students, setStudents] = useState<StudentItem[]>([]);
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState<PaginationMeta>({
+    page: 1,
+    pageSize: 20,
+    total: 0,
+    totalPages: 1,
+  });
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -63,7 +71,10 @@ export function StudentsPanel({ canManage }: StudentsPanelProps) {
   const todayIso = new Date().toISOString().slice(0, 10);
 
   useEffect(() => {
-    const timer = setTimeout(() => setDebouncedSearch(search.trim()), 250);
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search.trim());
+      setPage(1);
+    }, 250);
     return () => clearTimeout(timer);
   }, [search]);
 
@@ -95,16 +106,21 @@ export function StudentsPanel({ canManage }: StudentsPanelProps) {
     setLoading(true);
     try {
       const listRes = await fetchStudents({
+        page,
+        pageSize: 20,
         search: debouncedSearch || undefined,
         status: statusFilter || undefined,
       });
       setStudents(listRes.items);
+      if (listRes.pagination) {
+        setPagination(listRes.pagination);
+      }
     } catch (err) {
       setError(formatApiError(err, 'Không thể tải danh sách võ sinh.'));
     } finally {
       setLoading(false);
     }
-  }, [debouncedSearch, statusFilter]);
+  }, [page, debouncedSearch, statusFilter]);
 
   useEffect(() => {
     void loadStudents();
@@ -231,7 +247,10 @@ export function StudentsPanel({ canManage }: StudentsPanelProps) {
           <select
             aria-label="Lọc theo trạng thái"
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setPage(1);
+            }}
             className="min-h-[44px] rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-800"
           >
             <option value="">Tất cả trạng thái</option>
@@ -558,6 +577,35 @@ export function StudentsPanel({ canManage }: StudentsPanelProps) {
               ))}
             </tbody>
           </table>
+
+          {pagination.total > 0 && (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3 text-xs text-slate-600">
+              <span className="tabular-nums">
+                Hiển thị {students.length} / tổng {pagination.total} học viên (Trang{' '}
+                {pagination.page}/{Math.max(1, pagination.totalPages)})
+              </span>
+              {pagination.totalPages > 1 && (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={page <= 1 || loading}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    className="min-h-[36px] rounded-md border border-slate-300 bg-white px-3 py-1 font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    Trang trước
+                  </button>
+                  <button
+                    type="button"
+                    disabled={page >= pagination.totalPages || loading}
+                    onClick={() => setPage((p) => Math.min(pagination.totalPages, p + 1))}
+                    className="min-h-[36px] rounded-md border border-slate-300 bg-white px-3 py-1 font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    Trang sau
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 

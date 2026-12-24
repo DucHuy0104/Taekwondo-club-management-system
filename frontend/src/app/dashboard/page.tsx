@@ -12,6 +12,7 @@ import {
   fetchUsers,
   getMe,
   logout,
+  PaginationMeta,
   UserListItem,
 } from '@/features/auth/api';
 import { StudentsPanel } from '@/features/students/StudentsPanel';
@@ -78,7 +79,22 @@ function DashboardContent() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [users, setUsers] = useState<UserListItem[]>([]);
+  const [usersPage, setUsersPage] = useState(1);
+  const [usersPagination, setUsersPagination] = useState<PaginationMeta>({
+    page: 1,
+    pageSize: 20,
+    total: 0,
+    totalPages: 1,
+  });
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
+  const [auditPage, setAuditPage] = useState(1);
+  const [auditEntityFilter, setAuditEntityFilter] = useState('');
+  const [auditPagination, setAuditPagination] = useState<PaginationMeta>({
+    page: 1,
+    pageSize: 20,
+    total: 0,
+    totalPages: 1,
+  });
   const [tabLoading, setTabLoading] = useState(false);
 
   const isAdmin = user?.roles.includes('ADMIN') ?? false;
@@ -141,19 +157,29 @@ function DashboardContent() {
     if (activeTab === 'users') {
       setTabLoading(true);
       setError(null);
-      fetchUsers()
-        .then((res) => setUsers(res.items))
+      fetchUsers(usersPage, 20)
+        .then((res) => {
+          setUsers(res.items);
+          if (res.pagination) setUsersPagination(res.pagination);
+        })
         .catch((err) => setError(formatApiError(err, vi.auth.forbidden)))
         .finally(() => setTabLoading(false));
     } else if (activeTab === 'audit') {
       setTabLoading(true);
       setError(null);
-      fetchAuditLogs()
-        .then((res) => setAuditLogs(res.items))
+      fetchAuditLogs({
+        page: auditPage,
+        pageSize: 20,
+        entityType: auditEntityFilter || undefined,
+      })
+        .then((res) => {
+          setAuditLogs(res.items);
+          if (res.pagination) setAuditPagination(res.pagination);
+        })
         .catch((err) => setError(formatApiError(err, vi.auth.forbidden)))
         .finally(() => setTabLoading(false));
     }
-  }, [activeTab, isAdmin, user]);
+  }, [activeTab, isAdmin, user, usersPage, auditPage, auditEntityFilter]);
 
   async function handleLogout() {
     try {
@@ -438,7 +464,7 @@ function DashboardContent() {
             <div className="rounded-lg border border-slate-200 bg-white">
               <div className="border-b border-slate-200 px-4 py-3">
                 <h2 className="text-sm font-semibold text-slate-900">
-                  Danh sách tài khoản ({users.length})
+                  Danh sách tài khoản ({usersPagination.total || users.length})
                 </h2>
               </div>
               {tabLoading ? (
@@ -496,6 +522,34 @@ function DashboardContent() {
                       ))}
                     </tbody>
                   </table>
+                  {usersPagination.totalPages > 1 && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-4 py-3 text-xs text-slate-600">
+                      <span className="tabular-nums">
+                        Trang {usersPagination.page}/{usersPagination.totalPages} · Tổng{' '}
+                        {usersPagination.total} tài khoản
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={usersPage <= 1 || tabLoading}
+                          onClick={() => setUsersPage((p) => Math.max(1, p - 1))}
+                          className="min-h-[34px] rounded-md border border-slate-300 bg-white px-3 py-1 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                        >
+                          Trang trước
+                        </button>
+                        <button
+                          type="button"
+                          disabled={usersPage >= usersPagination.totalPages || tabLoading}
+                          onClick={() =>
+                            setUsersPage((p) => Math.min(usersPagination.totalPages, p + 1))
+                          }
+                          className="min-h-[34px] rounded-md border border-slate-300 bg-white px-3 py-1 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                        >
+                          Trang sau
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -503,10 +557,27 @@ function DashboardContent() {
 
           {activeTab === 'audit' && isAdmin && (
             <div className="rounded-lg border border-slate-200 bg-white">
-              <div className="border-b border-slate-200 px-4 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-3">
                 <h2 className="text-sm font-semibold text-slate-900">
-                  Nhật ký thao tác gần nhất
+                  Nhật ký thao tác ({auditPagination.total || auditLogs.length})
                 </h2>
+                <select
+                  aria-label="Lọc theo đối tượng nhật ký"
+                  value={auditEntityFilter}
+                  onChange={(e) => {
+                    setAuditEntityFilter(e.target.value);
+                    setAuditPage(1);
+                  }}
+                  className="h-8 rounded-md border border-slate-300 bg-white px-2.5 text-xs text-slate-700"
+                >
+                  <option value="">Tất cả đối tượng</option>
+                  <option value="user">Tài khoản &amp; Đăng nhập</option>
+                  <option value="student">Hồ sơ học viên</option>
+                  <option value="class">Lớp học</option>
+                  <option value="enrollment">Ghi danh</option>
+                  <option value="invoice">Hóa đơn</option>
+                  <option value="payment">Thanh toán</option>
+                </select>
               </div>
               {tabLoading ? (
                 <p className="p-4 text-sm text-slate-500">{vi.dashboard.loading}</p>
@@ -546,6 +617,34 @@ function DashboardContent() {
                       ))}
                     </tbody>
                   </table>
+                  {auditPagination.totalPages > 1 && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-4 py-3 text-xs text-slate-600">
+                      <span className="tabular-nums">
+                        Trang {auditPagination.page}/{auditPagination.totalPages} · Tổng{' '}
+                        {auditPagination.total} bản ghi
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={auditPage <= 1 || tabLoading}
+                          onClick={() => setAuditPage((p) => Math.max(1, p - 1))}
+                          className="min-h-[34px] rounded-md border border-slate-300 bg-white px-3 py-1 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                        >
+                          Trang trước
+                        </button>
+                        <button
+                          type="button"
+                          disabled={auditPage >= auditPagination.totalPages || tabLoading}
+                          onClick={() =>
+                            setAuditPage((p) => Math.min(auditPagination.totalPages, p + 1))
+                          }
+                          className="min-h-[34px] rounded-md border border-slate-300 bg-white px-3 py-1 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                        >
+                          Trang sau
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

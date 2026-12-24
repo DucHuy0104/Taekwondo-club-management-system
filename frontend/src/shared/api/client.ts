@@ -37,6 +37,23 @@ async function executeRequest(path: string, init?: RequestInit) {
   });
 }
 
+let refreshInFlight: Promise<boolean> | null = null;
+
+async function refreshSessionSingleFlight(): Promise<boolean> {
+  if (!refreshInFlight) {
+    refreshInFlight = executeRequest('/auth/refresh', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    })
+      .then((res) => res.ok)
+      .catch(() => false)
+      .finally(() => {
+        refreshInFlight = null;
+      });
+  }
+  return refreshInFlight;
+}
+
 export async function apiFetch<T>(
   path: string,
   init?: RequestInit,
@@ -50,11 +67,8 @@ export async function apiFetch<T>(
     !path.startsWith('/auth/login') &&
     !path.startsWith('/auth/refresh')
   ) {
-    const refreshRes = await executeRequest('/auth/refresh', {
-      method: 'POST',
-      body: JSON.stringify({}),
-    });
-    if (refreshRes.ok) {
+    const refreshed = await refreshSessionSingleFlight();
+    if (refreshed) {
       response = await executeRequest(path, init);
     }
   }

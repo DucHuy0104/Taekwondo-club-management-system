@@ -14,6 +14,8 @@ import { ClassesService } from './classes.service';
 describe('ClassesService (UC-03, FR-10..12, BR-06, BR-09, TC-13, TC-14)', () => {
   let service: ClassesService;
   let prisma: {
+    branch: { findUnique: jest.Mock };
+    instructor: { findMany: jest.Mock };
     trainingClass: {
       findUnique: jest.Mock;
       create: jest.Mock;
@@ -28,6 +30,7 @@ describe('ClassesService (UC-03, FR-10..12, BR-06, BR-09, TC-13, TC-14)', () => 
     waitingList: {
       findFirst: jest.Mock;
       create: jest.Mock;
+      update: jest.Mock;
     };
     classTransferHistory: { create: jest.Mock };
     classSession: { findMany: jest.Mock; createMany: jest.Mock };
@@ -46,6 +49,12 @@ describe('ClassesService (UC-03, FR-10..12, BR-06, BR-09, TC-13, TC-14)', () => 
 
   beforeEach(() => {
     prisma = {
+      branch: {
+        findUnique: jest.fn().mockResolvedValue({ id: 'b-1', status: 'active' }),
+      },
+      instructor: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
       trainingClass: {
         findUnique: jest.fn(),
         create: jest.fn(),
@@ -60,6 +69,7 @@ describe('ClassesService (UC-03, FR-10..12, BR-06, BR-09, TC-13, TC-14)', () => 
       waitingList: {
         findFirst: jest.fn(),
         create: jest.fn(),
+        update: jest.fn(),
       },
       classTransferHistory: { create: jest.fn() },
       classSession: {
@@ -219,11 +229,19 @@ describe('ClassesService (UC-03, FR-10..12, BR-06, BR-09, TC-13, TC-14)', () => 
   });
 
   it('TC-14 / BR-06: transfers student between classes and records append-only transfer history', async () => {
-    prisma.trainingClass.findUnique.mockResolvedValue({
-      id: 'cls-2',
-      status: ClassStatus.open,
-      maxCapacity: 20,
-    });
+    prisma.trainingClass.findUnique
+      .mockResolvedValueOnce({
+        id: 'cls-1',
+        branchId: 'branch-1',
+        status: ClassStatus.open,
+        maxCapacity: 20,
+      })
+      .mockResolvedValueOnce({
+        id: 'cls-2',
+        branchId: 'branch-1',
+        status: ClassStatus.open,
+        maxCapacity: 20,
+      });
     prisma.enrollment.findFirst
       .mockResolvedValueOnce({
         id: 'en-old',
@@ -295,5 +313,82 @@ describe('ClassesService (UC-03, FR-10..12, BR-06, BR-09, TC-13, TC-14)', () => 
         ]),
       }),
     );
+  });
+
+  it('GAP-06: blocks transferring student across two different branches (400 BRANCH_MISMATCH)', async () => {
+    prisma.trainingClass.findUnique
+      .mockResolvedValueOnce({
+        id: 'cls-b1',
+        branchId: 'branch-1',
+        status: ClassStatus.open,
+        maxCapacity: 20,
+      })
+      .mockResolvedValueOnce({
+        id: 'cls-b2',
+        branchId: 'branch-2',
+        status: ClassStatus.open,
+        maxCapacity: 20,
+      });
+
+    await expect(
+      service.transferStudent(
+        {
+          studentId: 'st-1',
+          fromClassId: 'cls-b1',
+          toClassId: 'cls-b2',
+        },
+        adminActor,
+      ),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('GAP-06: blocks promoting an archived student from waiting list', async () => {
+    prisma.trainingClass.findUnique.mockResolvedValue({
+      id: 'cls-1',
+      branchId: 'branch-1',
+      status: ClassStatus.open,
+      maxCapacity: 20,
+    });
+    prisma.waitingList.findFirst.mockResolvedValue({
+      id: 'wl-1',
+      classId: 'cls-1',
+      studentId: 'st-archived',
+      status: WaitingListStatus.waiting,
+      student: {
+        id: 'st-archived',
+        status: 'archived',
+        branchId: 'branch-1',
+      },
+    });
+
+    await expect(
+      service.promoteFromWaitingList('cls-1', 'wl-1', adminActor),
+    ).rejects.toThrow(BadRequestException);
+    expect(prisma.enrollment.create).not.toHaveBeenCalled();
+  });
+
+  it('GAP-06: blocks creating a class with an instructor from a different branch', async () => {
+    prisma.branch.findUnique.mockResolvedValue({ id: 'b-1', status: 'active' });
+    prisma.instructor.findMany.mockResolvedValue([
+      { id: 'inst-b2', branchId: 'b-2' },
+    ]);
+
+    await expect(
+      service.createClass(
+        {
+          branchId: 'b-1',
+          name: 'Lớp Chéo Chi Nhánh',
+          schedules: [
+            {
+              instructorId: 'inst-b2',
+              dayOfWeek: 2,
+              startTime: '17:30',
+              endTime: '19:00',
+            },
+          ],
+        },
+        adminActor,
+      ),
+    ).rejects.toThrow(BadRequestException);
   });
 });

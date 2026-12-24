@@ -246,6 +246,45 @@ export class ClassesService {
       }
     }
 
+    const branch = await this.prisma.branch.findUnique({
+      where: { id: dto.branchId },
+      select: { id: true, status: true },
+    });
+    if (!branch || branch.status !== 'active') {
+      throw new NotFoundException({
+        code: 'BRANCH_NOT_FOUND',
+        message: 'Chi nhánh không tồn tại hoặc đang ngừng hoạt động.',
+        details: [],
+      });
+    }
+
+    if (dto.schedules && dto.schedules.length > 0) {
+      const uniqueInstructorIds = Array.from(
+        new Set(dto.schedules.map((s) => s.instructorId)),
+      );
+      const validInstructors = await this.prisma.instructor.findMany({
+        where: {
+          id: { in: uniqueInstructorIds },
+          status: 'active',
+        },
+        select: { id: true, branchId: true },
+      });
+      if (validInstructors.length !== uniqueInstructorIds.length) {
+        throw new NotFoundException({
+          code: 'INSTRUCTOR_NOT_FOUND',
+          message: 'Huấn luyện viên được phân công không tồn tại hoặc đang ngừng hoạt động.',
+          details: [],
+        });
+      }
+      if (validInstructors.some((inst) => inst.branchId !== dto.branchId)) {
+        throw new BadRequestException({
+          code: 'BRANCH_MISMATCH',
+          message: 'Huấn luyện viên phải thuộc cùng chi nhánh với lớp học.',
+          details: [],
+        });
+      }
+    }
+
     const code =
       dto.code?.trim().toUpperCase() ||
       `CLS-${randomBytes(3).toString('hex').toUpperCase()}`;
@@ -649,13 +688,28 @@ export class ClassesService {
       });
     }
 
-    const toClass = await this.prisma.trainingClass.findUnique({
-      where: { id: dto.toClassId },
-    });
+    const [fromClass, toClass] = await Promise.all([
+      this.prisma.trainingClass.findUnique({ where: { id: dto.fromClassId } }),
+      this.prisma.trainingClass.findUnique({ where: { id: dto.toClassId } }),
+    ]);
+    if (!fromClass) {
+      throw new NotFoundException({
+        code: 'CLASS_NOT_FOUND',
+        message: 'Không tìm thấy lớp nguồn.',
+        details: [],
+      });
+    }
     if (!toClass) {
       throw new NotFoundException({
         code: 'CLASS_NOT_FOUND',
         message: 'Không tìm thấy lớp đích.',
+        details: [],
+      });
+    }
+    if (fromClass.branchId !== toClass.branchId) {
+      throw new BadRequestException({
+        code: 'BRANCH_MISMATCH',
+        message: 'Không thể chuyển lớp chéo giữa hai chi nhánh khác nhau.',
         details: [],
       });
     }
@@ -787,11 +841,45 @@ export class ClassesService {
     const promoted = await this.prisma.$transaction(async (tx) => {
       const entry = await tx.waitingList.findFirst({
         where: { id: entryId, classId, status: WaitingListStatus.waiting },
+        include: {
+          student: {
+            select: { id: true, status: true, branchId: true },
+          },
+        },
       });
       if (!entry) {
         throw new NotFoundException({
           code: 'WAITING_ENTRY_NOT_FOUND',
           message: 'Không tìm thấy mục đang chờ trong danh sách chờ.',
+          details: [],
+        });
+      }
+
+      if (
+        !entry.student ||
+        entry.student.status === 'archived' ||
+        entry.student.status === 'pending' ||
+        entry.student.status === 'locked'
+      ) {
+        throw new BadRequestException({
+          code: 'STUDENT_NOT_ELIGIBLE_FOR_ENROLLMENT',
+          message:
+            'Học viên hiện không đủ điều kiện vào lớp (đang chờ duyệt, bị khóa hoặc đã lưu trữ).',
+          details: [],
+        });
+      }
+
+      const existingActive = await tx.enrollment.findFirst({
+        where: {
+          classId,
+          studentId: entry.studentId,
+          status: EnrollmentStatus.active,
+        },
+      });
+      if (existingActive) {
+        throw new ConflictException({
+          code: 'ALREADY_ENROLLED',
+          message: 'Võ sinh đã được ghi danh đang học trong lớp này.',
           details: [],
         });
       }
